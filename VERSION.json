@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.2",
+  "version": "3.4.4",
   "updatedAt": "2026-12-04",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,20 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.4",
+      "date": "2026-12-04",
+      "highlights": [
+        "补齐基础数据-物料清单(BOM)自定义字段自动填充以完整展示下发生产的用料清单明细；统一将新建销售订单编号填写为合同号"
+      ]
+    },
+    {
+      "version": "3.4.3",
+      "date": "2026-12-04",
+      "highlights": [
+        "补齐基础数据-物料清单(BOM)自定义字段自动填充以完整展示下发生产的用料清单明细；统一将新建销售订单编号填写为合同号"
+      ]
+    },
     {
       "version": "3.4.2",
       "date": "2026-12-04",

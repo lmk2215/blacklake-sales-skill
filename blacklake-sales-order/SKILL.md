@@ -96,7 +96,7 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
 引擎自动产出：
 1. `order_review.xlsx`（26 列双向同色校对审阅表：14 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
 2. `confirm_report.md`（人类可读确认表与门禁提示）；
-3. `execution_plan.json`（建码、通用/定制毛坯、BOM 与销售单执行计划）。
+3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、以及订单编号与合同号统一的销售单执行计划）。
 
 ### 第 3 步：复杂订单独立审核门禁（严禁自审！）
 - 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`）**反向核对原始文件与 `execution_plan.json`；
@@ -106,7 +106,7 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
 展示 `order_review.xlsx` 与 `confirm_report.md` 中的所有阻断/待确认项，必须获得销售明确回复：
 1. **业务员实名（`operatorName`）**是否准确？
 2. **客户需求备注是否上传黑湖**？（不设默认，获回复后传 `--remark-decision upload | skip | per-row`；AI 内部解释说明永不上传！）
-3. **若有阻断门禁**（如缺尺寸标准 `MISSING_SIZE_STANDARD`、钢管缺定尺长度 `MISSING_PIPE_LENGTH` / 缺双端处理 `MISSING_PIPE_END_FINISH` / 米数不可整除 `PIPE_METER_NOT_DIVISIBLE`、0单价 `--allow-zero-price`、总价差额 `--confirm-abnormal-price`）：逐一核实解决后重跑 `bl_preflight.py` 直至 `blockingErrors` 清零，并同步更新 `audit_report.json` 的 `planSha256`。
+3. **若有阻断门禁**（如缺合同号 `MISSING_CONTRACT_NO`、缺尺寸标准 `MISSING_SIZE_STANDARD`、钢管缺定尺长度 `MISSING_PIPE_LENGTH` / 缺双端处理 `MISSING_PIPE_END_FINISH` / 米数不可整除 `PIPE_METER_NOT_DIVISIBLE`、0单价 `--allow-zero-price`、总价差额 `--confirm-abnormal-price`）：逐一核实解决后重跑 `bl_preflight.py` 直至 `blockingErrors` 清零，并同步更新 `audit_report.json` 的 `planSha256`。
 
 ### 第 5 步：干跑预览、正式推单与独立回读验收
 ```bash
