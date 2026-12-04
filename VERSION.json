@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.1",
+  "version": "3.4.2",
   "updatedAt": "2026-12-04",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.2",
+      "date": "2026-12-04",
+      "highlights": [
+        "新增全6模块单行文本字段「特殊工艺要求」自动落库（定制工艺不再占用产品规格/型号），支持「钝边在1mm以内」自动识别，并修正销售单明细原地更新接口载荷结构与回读状态记录"
+      ]
+    },
     {
       "version": "3.4.1",
       "date": "2026-12-04",
