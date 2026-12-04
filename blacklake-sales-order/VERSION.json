@@ -1,0 +1,39 @@
+{
+  "skillName": "blacklake-sales-order",
+  "version": "3.4.1",
+  "updatedAt": "2026-12-04",
+  "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
+  "repoOwner": "lmk2215",
+  "repoName": "blacklake-sales-skill",
+  "repoUrl": "https://github.com/lmk2215/blacklake-sales-skill",
+  "rawVersionUrl": "https://raw.githubusercontent.com/lmk2215/blacklake-sales-skill/main/VERSION.json",
+  "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
+  "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
+  "changelog": [
+    {
+      "version": "3.4.1",
+      "date": "2026-12-04",
+      "highlights": [
+        "升级为原生机器码闭源二进制发行版（全部核心源码与内部业务字典均已编译加密封装，零明文暴露，支持零口令即拉即用与对话前自动热更新）"
+      ]
+    },
+    {
+      "version": "3.4.0",
+      "date": "2026-12-04",
+      "highlights": [
+        "【通用毛坯 vs 定制毛坯智能分流】机加工工序特征（孔数 4H/8H/12H、钝边xxmm/钝边1mm以内、坡口角度、无水线/密水线/Ra粗糙度/内抛光、欧标 B2→B1 水线、攻丝孔/顶丝孔、螺纹细分 MNPT/FNPT/NPT/BSPT、盲板中心车孔 ID=xx、钢管双端 PBE/BBE/TBE/BOE/TOE）在 L1 成品独立编码防混库，L2 自动剥离并复用通用毛坯（-MT）；改盘厚（T=xx）、改外径（OD=xx）、管系（SerA/SerB）自动保留为定制毛坯",
+        "【钢管离散 PCS 计量与圆棒原料模型】钢管废除米(M)散尺单位、统一采用离散单位 PCS（支/根自动归一；原单按米报价且定尺可整除时自动换算支数与单支单价，不可整除阻断）；强制『直径+壁厚+定尺长度(L=XXXX)+双端国际代号(PBE/BBE/TBE/BOE/TOE)』入码并在审阅说明附中文释义；修正自制钢管原料模型为圆棒（圆钢，KG）并内置钢管圆棒推荐表",
+        "【GitHub 云端自动检查与热更新】内置对话前自动版本检查脚本 bl_update.py，检测到云端新版本时自动拉取热更新并向使用者播报本次更新内容"
+      ]
+    },
+    {
+      "version": "3.3.0",
+      "date": "2026-12-03",
+      "highlights": [
+        "全品类最终编码强制纳入『尺寸标准』并设 MISSING_SIZE_STANDARD 缺标阻断门禁",
+        "五大产品大类严格分厂分流（法兰 / 对焊管件 / 高压管件 / 低压管件默认外购 / 钢管），管件全面弃用缩写改为国际标准英文全名",
+        "异径尺寸固定『大×小』、双壁厚固定『主管×支管』对齐国际标准，审阅表 order_review.xlsx 支持 14 列邻项异色与原文 CellRichText 双向同色校对"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+PROPRIETARY LICENSE — ALL RIGHTS RESERVED
+专有软件与知识资产声明（公开分发 · 非开源）
+
+Copyright (c) 2026 浙江阿诺益机械有限公司 (ANY) / MTSCO & Contributors. All Rights Reserved.
+
+1. 非开源声明 (Not Open Source):
+   本仓库设为公开可见（Public）仅用于授权内部团队成员及其 AI 智能体执行自动拉取、版本检查与热更新。
+   本项目**不是**开源软件，不授予任何开源许可（No MIT / Apache / GPL or other open-source license is granted）。
+
+2. 授权使用范围 (Permitted Internal Use):
+   仅限获明确授权的公司内部销售、技术及运营人员在日常业务工作流中下载、安装与运行本技能包。
+
+3. 禁止行为 (Restrictions):
+   未经著作权人事前书面许可，任何外部个人、组织或商业实体严禁复制、Fork、修改、反编译、摘录业务规则、
+   集成至第三方系统、用于商业用途或以任何形式向外部再分发本仓库的全部或部分内容。

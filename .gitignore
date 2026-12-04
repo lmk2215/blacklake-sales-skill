@@ -1,0 +1,32 @@
+# Exclude generated local distribution archives (GitHub provides live archive ZIP natively)
+*.zip
+*.7z
+*.rar
+*.tmp
+*.bak
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Office temporary lock files & OS metadata
+~$*
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local credentials & runtime outputs (NEVER commit!)
+*token*.txt
+.env
+*.env
+*.key
+*.pem
+*.log
+preflight_out/
+execution_receipt.json
+audit_report.json
+execution_plan.json
+order_input.json
