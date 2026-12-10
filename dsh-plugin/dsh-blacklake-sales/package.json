@@ -1,0 +1,36 @@
+{
+  "name": "dsh-blacklake-sales",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "黑湖小工单（Blacklake Lite）销售录单工作流 DSH 专属特化插件：为低算力模型提供一键合同全文提取、闭源引擎免账号建码预检、宿主级物理隔离独立审核与上传鉴权门禁工具。",
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Blacklake Sales Automation Team",
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "blacklake",
+    "sales-order",
+    "erp"
+  ],
+  "exports": {
+    ".": "./host/index.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host/index.js",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "icon.svg",
+    "README.md",
+    "scripts/install-dsh-plugin.mjs",
+    "scripts/install-dsh-plugin.ps1"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

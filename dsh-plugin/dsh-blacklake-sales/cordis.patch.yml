@@ -1,0 +1,7 @@
+# dsh-blacklake-sales — Host tool & workflow guardrail bundle for DeepSeek Harness.
+- insert:
+    - id: blacklake-sales-host
+      name: dsh-blacklake-sales
+      config:
+        injectGuardrails: true
+        autoUpdateCheck: true

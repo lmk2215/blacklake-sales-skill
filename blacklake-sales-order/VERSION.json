@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.6",
+  "version": "3.4.7",
   "updatedAt": "2026-12-10",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,15 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.7",
+      "date": "2026-12-10",
+      "highlights": [
+        "新增dsh(DeepSeek-V4.1-Flash)专属特化加速与宿主级独立审核插件dsh-blacklake-sales(.tgz与跨设备一键安装器)",
+        "加固闭源建码引擎低算力防呆容错：自动解耦粘连法兰类型+密封面(防WNRTJRTJ/WNRFRF)、保护欧标Type 01B1/11B2原生密封面防误译RF、全字段自动捕获定制法兰盘厚T=xx并派生定制毛坯、隔离欧标Form B2内部工艺说明零污染客户备注",
+        "升级bl_intake支持--dump-content一键结构化提取多格式合同全表/全页文本"
+      ]
+    },
     {
       "version": "3.4.6",
       "date": "2026-12-10",
