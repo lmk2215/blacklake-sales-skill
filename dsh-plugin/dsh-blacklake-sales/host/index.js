@@ -105,6 +105,7 @@ function runBlCli(cliPath, subcmd, args = [], options = {}) {
           ...process.env,
           PYTHONDONTWRITEBYTECODE: '1',
           PYTHONIOENCODING: 'utf-8',
+          BL_THROUGH_DSH_PLUGIN: '1',
           ...extraEnv,
         },
       })

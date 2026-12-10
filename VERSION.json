@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.7",
+  "version": "3.4.8",
   "updatedAt": "2026-12-10",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.8",
+      "date": "2026-12-10",
+      "highlights": [
+        "新增宿主环境三态自动识别门禁(README/SKILL安装规范+闭源引擎运行时进程树双保险)：反重力直通运行、dsh自动安装并强制启用dsh-blacklake-sales防呆插件、其他未适配环境自动警告并终止执行"
+      ]
+    },
     {
       "version": "3.4.7",
       "date": "2026-12-10",
