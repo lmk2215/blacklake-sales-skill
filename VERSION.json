@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.5",
+  "version": "3.4.6",
   "updatedAt": "2026-12-10",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.6",
+      "date": "2026-12-10",
+      "highlights": [
+        "解锁免账号离线本地解析能力：无黑湖账号/Token时bl_preflight.py自动以OFFLINE_LOCAL模式完整执行闭源建码与26列同色审阅表导出，将账号索要与现网查重严格后置至正式上传阶段"
+      ]
+    },
     {
       "version": "3.4.5",
       "date": "2026-12-10",
