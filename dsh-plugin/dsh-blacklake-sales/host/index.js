@@ -520,7 +520,7 @@ function runPreflightTool(settings) {
         order: {
           type: 'object',
           description:
-            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category, productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard, length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard, length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
         },
         outputDir: {
           type: 'string',

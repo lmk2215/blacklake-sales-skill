@@ -56,7 +56,7 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
 - **按需轻量原则**：若输入已是填好的标准审阅表/标准模板 Excel，可直接跳至第 2 步运行 `bl_preflight.py --excel "<模板>.xlsx"` 零额外开销直出；对于异构客户原件（多表脏 Excel、PDF、扫描件、Word、ZIP），`--compact` 会一步输出剥离空白尾列的紧凑原文（落盘 `./preflight_out/intake_compact.txt` 并预警 `1×N` 跨列换行失配），且**仅当检出纯扫描 PDF 页或 `=DISPIMG()` 嵌图时**才自动导出 `./preflight_out/_vision_assets/*.png` 供 `read_file` 多模态直读（避免导出常规表格的装饰抬头 Logo）。
 
 ### 第 2 步：提取结构化 `order_input.json` 并调用闭源预检引擎（免账号可直接运行！）
-将客户原件信息如实提取为 `order_input.json`（保留原件写法；编码归一、五大产品大类分流、国际标准大×小/主管×支管翻转、钢管定尺与双端代号校验、通用/定制毛坯分流、定制工艺自动落入全 6 模块专属字段「特殊工艺要求」而不占用产品规格/型号、以及非产品费用剥离均由闭源引擎自动完成）：
+将客户原件信息如实提取为 `order_input.json`（保留原件写法；编码归一、六大产品大类分流、材质标准如 `SB-160` 自动剥离不入码、圆棒成品按支 `PCS` 录入并 1:1 关联外购 `KG` 带长度棒料毛坯与密度理重 BOM、国际标准大×小/主管×支管翻转、钢管定尺与双端代号校验、通用/定制毛坯分流、定制工艺自动落入全 6 模块专属字段「特殊工艺要求」及「外径」「长度」单行文本字段、以及非产品费用剥离均由闭源引擎自动完成）：
 
 ```json
 {
@@ -72,7 +72,7 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
     {
       "seq": 1,
       "sourceText": "该行原件完整原文(供双向同色校对高亮)",
-      "category": "法兰 | 对焊管件 | 高压管件 | 低压管件 | 钢管",
+      "category": "法兰 | 对焊管件 | 高压管件 | 低压管件 | 钢管 | 圆棒",
       "productType": "原件产品类型(如 WN / Type 11B1 / 90° ELBOW / SEAMLESS PIPE 等)",
       "facing": "密封面/连接方式/钢管双端代号(如 RF / B1 / RTJ / BW / SW / NPT / PBE / BBE / TBE / BOE / TOE)",
       "size": "原件尺寸",
@@ -80,9 +80,9 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
       "pressure": "原件压力",
       "material": "原件材质",
       "materialStandard": "材料标准(若有)",
-      "sizeStandard": "尺寸标准(标准件必填；按图非标件填 '按图纸' 或设 isNonStandard: true)",
-      "length": "定尺长度(钢管与短节必填，如 L=6000 或 6m)",
-      "unit": "原件单位(如 PCS / 支 / 根 / M)",
+      "sizeStandard": "尺寸标准(法兰/管件/钢管标准件必填；圆棒无需尺寸标准，SB-160等材质标准自动剥离不入码；按图非标件填 '按图纸')",
+      "length": "定尺长度(圆棒、钢管与短节必填，如 L=2500 或 6m)",
+      "unit": "原件单位(如 PCS / 支 / 根 / M；圆棒成品统一按支 PCS 录入)",
       "qty": 10,
       "unitPrice": 180.0,
       "customerRequirement": "行级客户技术/字唛要求(无则留空)"

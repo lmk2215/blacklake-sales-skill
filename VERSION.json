@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.17",
+  "version": "3.4.18",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.18",
+      "date": "2026-12-11",
+      "highlights": [
+        "新增第6大类圆棒成品(圆棒成品路线/按支PCS录入/外径与长度6模块单行文本字段)、SB-160等材质标准自动剥离不入码、以及1:1外购KG带长度棒料毛坯与按材质密度计算重量BOM规则"
+      ]
+    },
     {
       "version": "3.4.17",
       "date": "2026-12-11",
