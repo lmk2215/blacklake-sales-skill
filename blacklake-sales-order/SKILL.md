@@ -49,11 +49,11 @@ description: >-
 
 ## 二、标准全链路解析、审阅与上传工作流（核心算法已封装于闭源引擎 `bin/bl_cli.exe`）
 
-### 第 1 步：多格式文件前置分流与体检（免账号 · 本地只读）
+### 第 1 步：多格式文件前置分流、全息紧凑原文与自动转图直出（免账号 · 本地只读 · 零临时脚本）
 ```bash
-python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件或文件夹>" --out "./preflight_out/intake_manifest.json"
+python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件或文件夹>" --compact --out "./preflight_out/intake_manifest.json"
 ```
-- 自动完成 `.xlsx`/`.xls`、文本/扫描 PDF、Word、ZIP 包分流、隐藏行/公式错误检测与重复文件去重；若检出纯扫描页或嵌入图片，须渲染高清图片结合视觉逐行提取。
+- **一趟直出全表紧凑文本 + 视觉图片**：`--compact` 会一步输出剥离空白尾列的紧凑全表/全页原文（格内 `1×N` 多行自动标为 `⏎` 并自动预警跨列行数失配，同时落盘纯文本 `./preflight_out/intake_compact.txt`），并自动把纯扫描 PDF 页（200-DPI）及 Excel `=DISPIMG()` 嵌图导出为 `./preflight_out/_vision_assets/*.png`（在反重力中直接调用 `read_file` 查看该 PNG 即可，**无需再手写临时 Python 读表或转图脚本**）。
 
 ### 第 2 步：提取结构化 `order_input.json` 并调用闭源预检引擎（免账号可直接运行！）
 将客户原件信息如实提取为 `order_input.json`（保留原件写法；编码归一、五大产品大类分流、国际标准大×小/主管×支管翻转、钢管定尺与双端代号校验、通用/定制毛坯分流、定制工艺自动落入全 6 模块专属字段「特殊工艺要求」而不占用产品规格/型号、以及非产品费用剥离均由闭源引擎自动完成）：
@@ -98,14 +98,15 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
   --input "./order_input.json" \
   --out-dir "./preflight_out"
 ```
-引擎自动产出：
+引擎自动产出（并在控制台直出 `PLAN_SHA256`，无需单独调 `Get-FileHash`）：
 1. `order_review.xlsx`（26 列双向同色校对审阅表：14 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
 2. `confirm_report.md`（人类可读确认表与门禁提示）；
 3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、以及订单编号与合同号统一的销售单执行计划）。
 
 ### 第 3 步：复杂订单独立审核门禁（免账号本地可审 · 严禁自审！）
-- 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`）**反向核对原始文件与 `execution_plan.json`；
-- 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<execution_plan.json的SHA256>"`, `"blockingIssues": []`）。
+- 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`，如反重力 `research` 子智能体）**；
+- 独立审核子智能体可直接单轮并发 `read_file` 读取 `intake_compact.txt`（及 `_vision_assets/*.png`）与 `execution_plan.json` 执行反向对账；
+- 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<预检输出的PLAN_SHA256>"`, `"blockingIssues": []`）。
 
 ### 第 4 步：向销售呈交双向同色审阅表并确认意图
 展示 `order_review.xlsx` 与 `confirm_report.md`（若使用者仅需本地解析出表、暂不上传黑湖，交付审阅表并解答核对问题即可，**无需索要黑湖账号**）。若准备推进上传黑湖，须获得销售明确回复：

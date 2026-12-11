@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.14",
+  "version": "3.4.15",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.15",
+      "date": "2026-12-11",
+      "highlights": [
+        "架构极简重构与双平台能力收敛(dsh-blacklake-sales v1.2.1)：闭源引擎内置--compact一趟全息紧凑投影(含跨列换行段数失配预警)、零捏造防截断吞行JSON加载器与PLAN_SHA256直出赋能反重力；DSH插件改用WeakMap零泄漏收据账本并剥离冗余Schema/重复渲染层降低注意力损耗"
+      ]
+    },
     {
       "version": "3.4.14",
       "date": "2026-12-11",

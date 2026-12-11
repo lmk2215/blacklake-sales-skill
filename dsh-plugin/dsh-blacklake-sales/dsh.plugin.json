@@ -1,6 +1,6 @@
 {
   "id": "dsh-blacklake-sales",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "黑湖小工单销售录单工作流 DSH 专属特化插件：把多步发散的合同读取、闭源建码、双向同色审阅表生成、宿主独立审核与上传鉴权收敛为 3~4 步强约束原生工具。",
   "contributes": {
     "tools": [

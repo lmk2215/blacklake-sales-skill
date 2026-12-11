@@ -55,7 +55,7 @@
 ├── README.md                                        # 安装与使用说明
 ├── 销售订单标准填报模板_v3_ANY双备注版.xlsx          # 标准填报模板
 ├── dsh-plugin/                                      # DeepSeek Harness (dsh) 专属特化适配插件
-│   ├── dsh-blacklake-sales-1.2.0.tgz                # 标准 DSH 插件离线导入包 (.tgz)
+│   ├── dsh-blacklake-sales-1.2.1.tgz                # 标准 DSH 插件离线导入包 (.tgz)
 │   └── dsh-blacklake-sales/                         # 插件包主体与跨设备一键安装器 (install-dsh-plugin.ps1)
 └── blacklake-sales-order/                           # 技能主体目录（安装时复制此文件夹）
     ├── SKILL.md                                     # 智能体工作流调用说明（含对话前自动热更新指令）
