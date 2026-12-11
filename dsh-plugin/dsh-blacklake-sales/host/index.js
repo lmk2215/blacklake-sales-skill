@@ -589,7 +589,7 @@ function runPreflightTool(settings) {
       lines.push(`\n--- 明细建码与毛坯对照 (${items.length} 行) ---`)
       for (const it of items) {
         lines.push(
-          `  [${it.seq}] 成品: ${it.finishedCode} | 毛坯: ${it.blankCode || '(外购无毛坯)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${it.lineAmount}` +
+          `  [${it.seq}] 成品: ${it.finishedCode} | 毛坯: ${it.blankCode || '(外购无毛坯)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${Number(it.lineAmount ?? it.amount ?? 0).toFixed(2)}` +
             (it.specialProcessRequirement ? ` | 特殊工艺: ${it.specialProcessRequirement}` : '') +
             (it.customerRequirement ? ` | 客户备注: ${it.customerRequirement}` : ''),
         )

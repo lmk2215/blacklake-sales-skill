@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.10",
+  "version": "3.4.11",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.11",
+      "date": "2026-12-11",
+      "highlights": [
+        "修正dsh-blacklake-sales预检摘要行小计金额字段显示，完成纯净ACP裸机零外挂低档位自动护航(34秒双极端合同)终验"
+      ]
+    },
     {
       "version": "3.4.10",
       "date": "2026-12-11",
