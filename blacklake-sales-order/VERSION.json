@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.9",
+  "version": "3.4.10",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.10",
+      "date": "2026-12-11",
+      "highlights": [
+        "升级dsh-blacklake-sales v1.1.0自包含增强版：内置PyMuPDF扫描件与Excel嵌图零依赖自动转PNG直喂read_image(摆脱poppler外部依赖)、原生model.select低思考档位自动抬升high护航、中文工业推理与反破甲占位符覆盖护栏、会话真实cwd一步解析及首轮0单价/差额宿主级放行防呆"
+      ]
+    },
     {
       "version": "3.4.9",
       "date": "2026-12-11",

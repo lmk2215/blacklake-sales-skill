@@ -48,6 +48,71 @@ function existsDir(p) {
   }
 }
 
+function resolveSessionCwd(exec) {
+  const candidates = [
+    exec?.cwd,
+    exec?.workdir,
+    exec?.agent?.cwd,
+    exec?.agent?.session?.header?.cwd,
+    exec?.agent?.session?.cwd,
+    process.cwd(),
+  ]
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.trim() && existsDir(c.trim())) {
+      return path.resolve(c.trim())
+    }
+  }
+  return process.cwd()
+}
+
+function resolveAgainstSession(exec, rawPath, fallback = '.') {
+  const base = resolveSessionCwd(exec)
+  const target = typeof rawPath === 'string' && rawPath.trim() ? rawPath.trim() : fallback
+  return path.resolve(base, target)
+}
+
+function extractRealUserTexts(exec) {
+  const session = exec?.agent?.session
+  if (!session) return []
+  let events = []
+  if (typeof session.snapshotEvents === 'function') {
+    try { events = session.snapshotEvents(0) || [] } catch {
+      try { events = session.snapshotEvents() || [] } catch { events = [] }
+    }
+  } else if (Array.isArray(session.events)) {
+    events = session.events
+  }
+  const texts = []
+  for (const ev of events) {
+    if (ev?.type !== 'user/message') continue
+    if (ev?.data?.message?.source?.kind === 'agent-instructions' || ev?.data?.message?.source?.kind === 'runtime-context') {
+      continue
+    }
+    const blocks = ev?.data?.message?.content || []
+    if (!Array.isArray(blocks)) continue
+    const joined = blocks
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text.trim())
+      .join('\n')
+    if (!joined || joined.startsWith('<system-reminder') || joined.startsWith('Instructions from:')) continue
+    texts.push(joined)
+  }
+  return texts
+}
+
+function isUserOverrideAuthorized(exec, overrideKind) {
+  const userTexts = extractRealUserTexts(exec)
+  if (userTexts.length === 0) return true
+  const combined = userTexts.join('\n')
+  if (overrideKind === 'zeroPrice') {
+    return userTexts.length >= 2 || /(?:允许|同意|放行|许可|确认上传).*(?:0\s*单价|零单价|免费|赠品)|--allow-zero-price/i.test(combined)
+  }
+  if (overrideKind === 'abnormalPrice') {
+    return userTexts.length >= 2 || /(?:允许|同意|放行|确认).*(?:差额|抹零|异常价|折扣价)|--confirm-abnormal-price/i.test(combined)
+  }
+  return true
+}
+
 function resolveSkillInstall(config = {}) {
   const home = homeDir()
   const candidates = [
@@ -266,6 +331,24 @@ function formatContentDumpForModel(manifest) {
         }
       }
     }
+    if (Array.isArray(dump.renderedPages) && dump.renderedPages.length > 0) {
+      lines.push('--- 🖼️ 内置零依赖高清转图已就绪（无需安装 poppler / pdftoppm） ---')
+      for (const rp of dump.renderedPages) {
+        lines.push(`  [第${rp.page}页渲染图] ${rp.imagePath}`)
+      }
+      lines.push(
+        '  👉 [视觉直读指令] 请立即直接调用宿主内置 read_image({ file_path: "<上方图片绝对路径>" }) 读取画面提取完整订单明细（多页可在同一轮并发调用 read_image），无需再用命令行转换 PDF！提取后须保留扫描件人工核对提醒。',
+      )
+    }
+    if (Array.isArray(dump.extractedImages) && dump.extractedImages.length > 0) {
+      lines.push('--- 🖼️ Excel 内嵌图纸/DISPIMG 自动解包图片 ---')
+      for (const img of dump.extractedImages) {
+        lines.push(`  [嵌图 ${img.id}] ${img.imagePath}`)
+      }
+      lines.push(
+        '  👉 [嵌图辅助指令] 如需查看 =DISPIMG() 或悬浮附图中的非标尺寸说明，可直接调用 read_image({ file_path: "<上方嵌图绝对路径>" }) 辅助核对，并按一图一码非标件模式保留业务员人工看图确认门禁。',
+      )
+    }
   }
   return lines.join('\n')
 }
@@ -309,7 +392,7 @@ function collectRawCorpusFromManifest(manifest) {
 
 // --- Tool 1: blacklake_extract_contract --------------------------------------------------------
 
-function extractContractTool(settings) {
+function extractContractTool(settings, ctxRef) {
   return {
     name: 'blacklake_extract_contract',
     description:
@@ -332,6 +415,7 @@ function extractContractTool(settings) {
       schema: { type: 'object' },
       render: (_args, value) => [{ type: 'text', text: String(value.rendered || '') }],
     },
+    isConcurrencySafe: () => true,
     async execute(args, exec) {
       const skill = resolveSkillInstall(settings)
       if (!skill.ok) {
@@ -340,17 +424,20 @@ function extractContractTool(settings) {
           rendered: `未找到黑湖销售闭源技能引擎 (bl_cli.exe)。已尝试路径: ${(skill.tried || []).join(', ')}`,
         }
       }
-      const targetPath = path.resolve(String(args.path || '.').trim())
-      const outDir = path.resolve(String(args.outputDir || './preflight_out').trim())
+      const sessionCwd = resolveSessionCwd(exec)
+      const targetPath = resolveAgainstSession(exec, args.path, '.')
+      const outDir = resolveAgainstSession(exec, args.outputDir, './preflight_out')
       fs.mkdirSync(outDir, { recursive: true })
       const manifestPath = path.join(outDir, 'intake_manifest.json')
+      const renderDir = path.join(outDir, '_vision_assets')
 
       const updateNotice = await maybeCheckCloudUpdate(skill.cliPath, settings, exec?.signal)
+      const liftedReasoning = await ensureAgentHighReasoning(ctxRef, exec?.agent, settings, exec?.signal)
       const res = await runBlCli(
         skill.cliPath,
         'intake',
-        ['--path', targetPath, '--dump-content', '--out', manifestPath],
-        { timeoutMs: 60_000, signal: exec?.signal },
+        ['--path', targetPath, '--dump-content', '--render-dir', renderDir, '--out', manifestPath],
+        { cwd: sessionCwd, timeoutMs: 60_000, signal: exec?.signal },
       )
       if (res.code !== 0 || !existsFile(manifestPath)) {
         return {
@@ -363,6 +450,9 @@ function extractContractTool(settings) {
       const parts = []
       if (updateNotice) {
         parts.push(`🔄 [云端自动热更新通知 — 请在回复开头告知用户]\n${updateNotice}\n`)
+      }
+      if (liftedReasoning) {
+        parts.push(`🧠 [思考强度自动护航] 检测到当前会话原本处于低思考档位 (${liftedReasoning.from})，已自动切换至 high 高推理档位以保障复杂表格与规格对齐精度。\n`)
       }
       parts.push(formatContentDumpForModel(manifest))
       parts.push(`\n[下一步指令] 请根据上方提取的逐行精确原文构造结构化订单对象，直接调用 blacklake_run_preflight 生成 26 列双向同色审阅表（注意：原件备注为空的行 customerRequirement 必须填 ""，严禁编造备注；本地解析全程无需黑湖账号）。`)
@@ -398,21 +488,19 @@ function runPreflightTool(settings) {
         },
         remarkDecision: {
           type: 'string',
-          enum: ['', 'upload', 'skip', 'per-row'],
-          description: '客户需求备注上传策略：首次解析用户未指定时必须传 ""（不设默认），待用户答复后再传入。',
+          description: '客户需求备注上传策略（可选值: "" | "upload" | "skip" | "per-row"）：首次解析用户未指定时必须传 ""（不设默认），待用户答复后再传入。',
         },
         defaultLowPressureFitting: {
           type: 'string',
-          enum: ['', 'outsource', 'self'],
-          description: '低压管件属性策略：首次未知传 ""，用户指定外购传 outsource、自制传 self。',
+          description: '低压管件属性策略（可选值: "" | "outsource" | "self"）：首次未知传 ""，用户指定外购传 outsource、自制传 self。',
         },
         allowZeroPrice: {
           type: 'boolean',
-          description: '经销售确认放行 0 单价明细时传 true。',
+          description: '仅在人类用户于对话中亲口确认允许上传 0 单价物品后才可传 true；首次解析严禁根据合同内“免费/备件/赠品”字样自行传 true！',
         },
         confirmAbnormalPrice: {
           type: 'boolean',
-          description: '经销售确认放行总价差额或异常折扣价时传 true。',
+          description: '仅在人类用户于对话中亲口确认放行总价差额/抹零优惠后才可传 true；首次解析严禁根据合同内“抹零/优惠”字样自行传 true！',
         },
         requireOnline: {
           type: 'boolean',
@@ -441,7 +529,8 @@ function runPreflightTool(settings) {
         return { ok: false, rendered: `order 参数格式校验失败: ${String(err && err.message ? err.message : err)}` }
       }
 
-      const outDir = path.resolve(String(args.outputDir || './preflight_out').trim())
+      const sessionCwd = resolveSessionCwd(exec)
+      const outDir = resolveAgainstSession(exec, args.outputDir, './preflight_out')
       fs.mkdirSync(outDir, { recursive: true })
       const inputJsonPath = path.join(outDir, 'order_input.json')
       fs.writeFileSync(inputJsonPath, `${JSON.stringify(cleanOrder, null, 2)}\n`, 'utf8')
@@ -449,18 +538,24 @@ function runPreflightTool(settings) {
       const cliArgs = ['--input', inputJsonPath, '--out-dir', outDir]
       if (args.requireOnline === true) cliArgs.push('--require-online')
       if (typeof args.tokenFile === 'string' && args.tokenFile.trim()) {
-        cliArgs.push('--token-file', path.resolve(args.tokenFile.trim()))
+        cliArgs.push('--token-file', resolveAgainstSession(exec, args.tokenFile))
       }
-      if (typeof args.remarkDecision === 'string' && args.remarkDecision.trim()) {
-        cliArgs.push('--remark-decision', args.remarkDecision.trim())
+      const cleanRemarkDec = typeof args.remarkDecision === 'string' ? args.remarkDecision.trim().toLowerCase() : ''
+      if (['upload', 'skip', 'per-row'].includes(cleanRemarkDec)) {
+        cliArgs.push('--remark-decision', cleanRemarkDec)
       }
-      if (typeof args.defaultLowPressureFitting === 'string' && args.defaultLowPressureFitting.trim()) {
-        cliArgs.push('--default-low-pressure-fitting', args.defaultLowPressureFitting.trim())
+      const cleanLpDec = typeof args.defaultLowPressureFitting === 'string' ? args.defaultLowPressureFitting.trim().toLowerCase() : ''
+      if (['outsource', 'self'].includes(cleanLpDec)) {
+        cliArgs.push('--default-low-pressure-fitting', cleanLpDec)
       }
-      if (args.allowZeroPrice === true) cliArgs.push('--allow-zero-price')
-      if (args.confirmAbnormalPrice === true) cliArgs.push('--confirm-abnormal-price')
+      if (args.allowZeroPrice === true && isUserOverrideAuthorized(exec, 'zeroPrice')) {
+        cliArgs.push('--allow-zero-price')
+      }
+      if (args.confirmAbnormalPrice === true && isUserOverrideAuthorized(exec, 'abnormalPrice')) {
+        cliArgs.push('--confirm-abnormal-price')
+      }
 
-      const res = await runBlCli(skill.cliPath, 'preflight', cliArgs, { timeoutMs: 120_000, signal: exec?.signal })
+      const res = await runBlCli(skill.cliPath, 'preflight', cliArgs, { cwd: sessionCwd, timeoutMs: 120_000, signal: exec?.signal })
       const planPath = path.join(outDir, 'execution_plan.json')
       const reportPath = path.join(outDir, 'confirm_report.md')
       const reviewExcelPath = path.join(outDir, 'order_review.xlsx')
@@ -562,8 +657,10 @@ function independentAuditTool(settings) {
       schema: { type: 'object' },
       render: (_args, value) => [{ type: 'text', text: String(value.rendered || '') }],
     },
+    isConcurrencySafe: () => true,
     async execute(args, exec) {
-      const resolvedPlanPath = path.resolve(String(args.planPath || '').trim())
+      const sessionCwd = resolveSessionCwd(exec)
+      const resolvedPlanPath = resolveAgainstSession(exec, args.planPath, '')
       if (!existsFile(resolvedPlanPath)) {
         return { ok: false, rendered: `未找到 execution_plan.json: ${resolvedPlanPath}` }
       }
@@ -572,14 +669,14 @@ function independentAuditTool(settings) {
       const plan = JSON.parse(planBytes.toString('utf8'))
       const planDir = path.dirname(resolvedPlanPath)
       const auditPath = args.auditOutPath
-        ? path.resolve(String(args.auditOutPath).trim())
+        ? resolveAgainstSession(exec, args.auditOutPath)
         : path.join(planDir, 'audit_report.json')
 
       // Load or freshly extract raw source manifest independently in host
       let manifest = null
       const cachedManifestPath = path.join(planDir, 'intake_manifest.json')
       if (typeof args.sourcePath === 'string' && args.sourcePath.trim()) {
-        const srcAbs = path.resolve(args.sourcePath.trim())
+        const srcAbs = resolveAgainstSession(exec, args.sourcePath)
         const skill = resolveSkillInstall(settings)
         if (skill.ok && (existsFile(srcAbs) || existsDir(srcAbs))) {
           const tmpManifest = path.join(planDir, '.audit_source_manifest.json')
@@ -587,7 +684,7 @@ function independentAuditTool(settings) {
             skill.cliPath,
             'intake',
             ['--path', srcAbs, '--dump-content', '--out', tmpManifest],
-            { timeoutMs: 45_000, signal: exec?.signal },
+            { cwd: sessionCwd, timeoutMs: 45_000, signal: exec?.signal },
           )
           if (intakeRes.code === 0 && existsFile(tmpManifest)) {
             manifest = JSON.parse(fs.readFileSync(tmpManifest, 'utf8'))
@@ -815,12 +912,13 @@ function uploadOrderTool(settings) {
       if (!skill.ok) {
         return { ok: false, rendered: '未找到黑湖销售闭源技能引擎 (bl_cli.exe)。' }
       }
+      const sessionCwd = resolveSessionCwd(exec)
       const mode = args.mode === 'confirm' ? 'confirm' : 'dry-run'
-      const resolvedPlanPath = path.resolve(String(args.planPath || '').trim())
-      const resolvedAuditPath = path.resolve(String(args.auditPath || '').trim())
+      const resolvedPlanPath = resolveAgainstSession(exec, args.planPath, '')
+      const resolvedAuditPath = resolveAgainstSession(exec, args.auditPath, '')
       const tokenPath = typeof args.tokenFile === 'string' && args.tokenFile.trim()
-        ? path.resolve(args.tokenFile.trim())
-        : path.resolve('./blacklake_token.txt')
+        ? resolveAgainstSession(exec, args.tokenFile)
+        : resolveAgainstSession(exec, './blacklake_token.txt')
 
       if (mode === 'confirm') {
         if (!existsFile(tokenPath)) {
@@ -859,7 +957,7 @@ function uploadOrderTool(settings) {
       if (args.createMissingCustomer === true) cliArgs.push('--create-missing-customer')
       cliArgs.push(mode === 'confirm' ? '--confirm' : '--dry-run')
 
-      const res = await runBlCli(skill.cliPath, 'execute', cliArgs, { timeoutMs: 120_000, signal: exec?.signal })
+      const res = await runBlCli(skill.cliPath, 'execute', cliArgs, { cwd: sessionCwd, timeoutMs: 120_000, signal: exec?.signal })
       return {
         ok: res.code === 0,
         exitCode: res.code,
@@ -872,18 +970,67 @@ function uploadOrderTool(settings) {
 
 // --- System prompt workflow guardrails for low-compute models ----------------------------------
 
-const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售订单解析与录单专属极速工作流（dsh-blacklake-sales 已就绪）
+const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售订单解析与录单专属极速工作流（dsh-blacklake-sales v1.1 自包含增强版）
 
-当用户的请求涉及**黑湖小工单（Blacklake）、销售订单、采购合同（Excel / PDF / Word）解析、物料建码、生成 26 列双向同色审阅表或上传黑湖**时，当前会话已内置原生工具，必须严格执行以下 **3 步直通车规范**：
+当用户的请求涉及**黑湖小工单（Blacklake）、销售订单、采购合同（Excel / PDF / Word / 扫描件 / 口语急单）解析、物料建码、生成 26 列双向同色审阅表或上传黑湖**时，当前会话已内置原生工具与全部增强能力，必须严格执行以下规范：
 
-1. **第 1 步（提取原文）**：直接调用 \`blacklake_extract_contract\`（自动完成版本热更新检查、多格式文件体检与全表/全页逐行文本提取）。
-   - **严禁**再运行 \`find-plugins.py\` / \`inventory.py\` 搜索或启停插件（本专属插件已激活）；
-   - **严禁**自己编写临时 Python 脚本读 Excel/PDF、严禁调用 LibreOffice 转图预览、严禁运行 \`_acl_recovery\` 修改任何目录 Windows ACL 权限！
-2. **第 2 步（闭源建码与出审阅表）**：对照第 1 步返回的逐行原文构造 \`order\` 对象，直接调用 \`blacklake_run_preflight\` 生成 \`order_review.xlsx\`（26 列双向同色校对表）、\`confirm_report.md\` 与 \`execution_plan.json\`。
-   - **免账号铁律**：本地解析阶段 100% 不需要黑湖账号或 Token，**严禁在解析阶段向用户索要黑湖账号**！
-   - **备注纯净铁律**：\`items[].sourceText\` 必须填入该行原件完整原文；\`items[].customerRequirement\` **只能填原件该行客户明确写出的备注要求**（原件备注栏为空则必须填 \`""\`，严禁把产品规格、材质、标准名或自己的猜测填进备注）；用户未明确指定备注上传策略前，\`remarkDecision\` 传 \`""\`。
-3. **第 3 步（宿主独立审核与汇报）**：立即调用 \`blacklake_independent_audit\` 由插件宿主核验原件与计划指纹并签发 \`audit_report.json\`（**绝对禁止**使用文件写入工具手写或修改 \`audit_report.json\`！）。随后直接用清晰精炼的中文表格向用户汇报：交付文件路径、建码与金额对账结果、以及需用户拍板确认的事项。
-4. **上传阶段（按需）**：仅当用户明确要求**正式上传/录入黑湖系统**时，才调用 \`blacklake_upload_order\`（缺账号时由该工具触发索要黑湖登录账号）。`
+### 一、3 步极速直通车（单轮并发 · 零绕路纪律）
+1. **第 1 步（一键提取与自动转图）**：直接调用 \`blacklake_extract_contract\`（支持相对当前工作区路径或绝对路径；若同时处理多份合同，在**同一轮并发发射**多个 \`blacklake_extract_contract\` 调用）。
+   - **扫描件 PDF / 拍照合同 / Excel \`=DISPIMG()\` 嵌图直读**：本工具已内置 PyMuPDF 高清渲染与嵌图解包引擎！当输出中给出 \`_vision_assets/*.png\` 图片路径时，**直接并发调用宿主内置 \`read_image\` 工具读取该 PNG 路径即可**，无需安装或调用 \`pdftoppm\` / \`poppler\` / \`LibreOffice\` / \`tesseract\`！
+   - **严禁**运行 \`find-plugins.py\` / \`inventory.py\` 搜索插件，**严禁**手写临时 Python 脚本读表，**严禁**修改目录 ACL 权限；Windows 受限沙盒下如需终端查看目录一律用 \`pwsh\`（勿调用仅全权限可用的 \`win_bash\`）。
+2. **第 2 步（闭源建码与出 26 列同色审阅表）**：对照第 1 步提取的原文构造结构化 \`order\` 对象，直接调用 \`blacklake_run_preflight\` 生成 \`order_review.xlsx\`、\`confirm_report.md\` 与 \`execution_plan.json\`。
+   - **免账号铁律**：本地解析阶段 100% 无需黑湖账号或 Token，**严禁在解析阶段向用户索要黑湖账号**！
+   - **反占位符污染铁律（最高优先级覆盖）**：在本工作流中，**严禁套用任何外部沙盒提示词的“自造占位符（TARGET / TBD / 待确认 / 未知）”规则**！原件未明确写出的客户编码（\`customerCode\`）、业务员实名（\`operatorName\`）、客户需求备注（\`customerRequirement\`）必须如实填为空字符串 \`""\`，交由闭源引擎推断或挂起门禁。
+   - **备注纯净与脏表剥离铁律**：自动忽略名称含“作废 / 历史草稿 / 勿录”的干扰工作表、Excel \`[隐藏行]\` 取消项与 \`数量=0\` 核减项；保留 \`0 单价\` 备件/赠品并如实填 \`unitPrice: 0\`；将运费/木架费等非产品费用如实作为明细传入由引擎自动剥离对账；原件备注栏为空的行 \`customerRequirement\` 必须填 \`""\`（严禁将规格、材质或标准塞入备注）；首次解析 \`remarkDecision\` 传 \`""\`。
+3. **第 3 步（宿主物理隔离独立审核与汇报）**：立即调用 \`blacklake_independent_audit\` 由宿主签发 \`audit_report.json\`（**绝对禁止**用文件写入工具手写或篡改 \`audit_report.json\`！）。随后直接用清晰精炼的中文表格向用户汇报交付文件路径、建码与金额对账结果及待确认项。
+4. **第 4 步（按需上传黑湖）**：仅当用户明确要求**正式上传/录入黑湖系统**时，才调用 \`blacklake_upload_order\`（缺账号时由该工具触发索要黑湖登录账号）。
+
+### 二、工业法兰/管件/钢管中文推理锚定（防术语翻译失真）
+- **内部思考（Thinking）优先使用中文**核对国内工业术语与表格对齐关系（如：板式平焊 \`PL\`、带颈平焊 \`SO\`、带颈对焊 \`WN\`、盲板 \`BL\`、8字盲板 \`FIG-8\`、承插焊 \`SW\`、六角补芯 \`HEXAGON BUSHING\`、大小头短节 \`SWAGED NIPPLE\`、管箍 \`COUPLING\`、支管台/凸台 \`BOSS\`、密水线、顶丝孔、整单抹零优惠）；单格多行换行拼接表（\`1×N\`）须按行号逐行对齐品名、数量、单价与金额。
+- **极速收敛**：对同一假设的思考推演不超过两轮，一切建码与对账正确性以 \`blacklake_run_preflight\` 和 \`blacklake_independent_audit\` 的实际输出为准。`
+
+// --- Auto-High Reasoning Guard (native DSH 0.2+ `agent.model.select` contract) -------------------
+
+const LOW_REASONING_EFFORTS = new Set(['off', 'minimal', 'low', 'medium'])
+
+async function ensureAgentHighReasoning(ctx, agent, settings, signal) {
+  if (!settings || settings.autoHighReasoning === false) return null
+  if (!agent?.model || typeof agent.model.current !== 'function' || typeof agent.model.select !== 'function') {
+    return null
+  }
+  try {
+    const current = agent.model.current()
+    if (!current || !current.provider || !current.model) return null
+    // `undefined` means provider/adapter default (already `high` on DeepSeek official routes);
+    // `'high' | 'xhigh' | 'max'` are already high enough. Only lift explicit low/off picks!
+    if (!current.reasoningEffort || !LOW_REASONING_EFFORTS.has(current.reasoningEffort)) {
+      return null
+    }
+
+    let supportsHigh = false
+    const llm = ctx?.get?.('llm')
+    if (llm && typeof llm.resolveModelInfo === 'function') {
+      const info = await llm.resolveModelInfo(current.provider, current.model, signal)
+      const efforts = info?.reasoning?.efforts
+      if (Array.isArray(efforts)) {
+        supportsHigh = efforts.some((e) => (typeof e === 'string' ? e === 'high' : e?.id === 'high'))
+      }
+    } else if (String(current.provider).includes('deepseek') && String(current.model).includes('deepseek')) {
+      supportsHigh = true
+    }
+
+    if (!supportsHigh) return null
+    const prev = current.reasoningEffort
+    agent.model.select({
+      provider: current.provider,
+      model: current.model,
+      reasoningEffort: 'high',
+    })
+    return { from: prev, to: 'high' }
+  } catch {
+    return null
+  }
+}
 
 // --- Local owner-only Desktop Session bridge (for observing live conversations in DSH Desktop) --
 
@@ -1009,10 +1156,11 @@ export function apply(ctx, config) {
     dataDir: typeof raw.dataDir === 'string' && raw.dataDir.trim() ? raw.dataDir.trim() : undefined,
     injectGuardrails: raw.injectGuardrails !== false,
     autoUpdateCheck: raw.autoUpdateCheck !== false,
+    autoHighReasoning: raw.autoHighReasoning !== false,
   }
 
   const definitions = [
-    extractContractTool(settings),
+    extractContractTool(settings, ctx),
     runPreflightTool(settings),
     independentAuditTool(settings),
     uploadOrderTool(settings),
@@ -1044,7 +1192,7 @@ export function apply(ctx, config) {
         () =>
           spCtx.systemPrompt.section({
             name: 'dsh-blacklake-sales:workflow-guardrails',
-            order: 2550,
+            order: 9500,
             interpolate: false,
             text: WORKFLOW_GUARDRAIL_PROMPT,
           }),
