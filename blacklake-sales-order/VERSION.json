@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.18",
+  "version": "3.4.19",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.19",
+      "date": "2026-12-11",
+      "highlights": [
+        "支持排产单裸简写壁厚(5s/10s/40s/80s->SCH*S)自动补全及壁厚栏粘连法兰工艺代号(如XXS SQ)自动解耦"
+      ]
+    },
     {
       "version": "3.4.18",
       "date": "2026-12-11",
