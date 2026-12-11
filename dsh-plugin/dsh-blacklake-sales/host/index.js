@@ -273,9 +273,21 @@ function formatContentDumpForModel(manifest) {
 function collectRawCorpusFromManifest(manifest) {
   const chunks = []
   let hasScannedOrImage = false
+  let hasDispimg = false
+  let isAmendment = false
+  const formulaErrors = []
   for (const entry of manifest?.entries || []) {
     if (entry.route === 'vision_ocr_required' || entry.route === 'image_vision') {
       hasScannedOrImage = true
+    }
+    if (entry.isAmendmentCandidate) {
+      isAmendment = true
+    }
+    if (entry.details?.hasDispimg) {
+      hasDispimg = true
+    }
+    if (Array.isArray(entry.details?.formulaErrors)) {
+      for (const fe of entry.details.formulaErrors) formulaErrors.push(`${entry.filename}:${fe}`)
     }
     const dump = entry.contentDump
     if (!dump) continue
@@ -292,7 +304,7 @@ function collectRawCorpusFromManifest(manifest) {
       for (const tr of tb.rows || []) chunks.push((tr || []).join(' '))
     }
   }
-  return { rawText: chunks.join('\n'), hasScannedOrImage }
+  return { rawText: chunks.join('\n'), hasScannedOrImage, hasDispimg, isAmendment, formulaErrors }
 }
 
 // --- Tool 1: blacklake_extract_contract --------------------------------------------------------
@@ -587,9 +599,9 @@ function independentAuditTool(settings) {
         try { manifest = JSON.parse(fs.readFileSync(cachedManifestPath, 'utf8')) } catch { /* ignore */ }
       }
 
-      const { rawText, hasScannedOrImage } = manifest
+      const { rawText, hasScannedOrImage, hasDispimg, isAmendment, formulaErrors } = manifest
         ? collectRawCorpusFromManifest(manifest)
-        : { rawText: '', hasScannedOrImage: false }
+        : { rawText: '', hasScannedOrImage: false, hasDispimg: false, isAmendment: false, formulaErrors: [] }
       const normCorpus = rawText.replace(/\s+/g, '').toUpperCase()
 
       const blockingIssues = []
@@ -601,10 +613,27 @@ function independentAuditTool(settings) {
       const planBlockerCodes = Array.isArray(plan.blockingErrorCodes) ? plan.blockingErrorCodes : []
       const planBlockers = Array.isArray(plan.blockingErrors) ? plan.blockingErrors : []
 
-      if (hasScannedOrImage) {
-        auditWarnings.push(
-          '原件含纯扫描件或图片页（无原生文本层）：低算力视觉模型存在数字误读风险，已标记强制人工逐行复核规格、数量与单价后方可上传！',
+      if (formulaErrors.length > 0) {
+        blockingIssues.push(
+          `原件 Excel 检出 ${formulaErrors.length} 处公式损坏 (${formulaErrors.slice(0, 5).join(', ')})，禁止按损坏表格直接推单，请向客户/销售核实缺失数值！`,
         )
+      }
+      if (hasDispimg) {
+        const dispMsg =
+          '[EXCEL_DISPIMG_HUMAN_VERIFY_REQUIRED] 原件含 WPS 嵌入式图片 =DISPIMG()，图中可能包含非标开孔或外形加工要求，必须人工打开原表核对嵌图并确认是否按一图一码建单！'
+        auditWarnings.push(dispMsg)
+        pendingSalesDecisions.push(dispMsg)
+      }
+      if (isAmendment) {
+        auditWarnings.push(
+          '原件命中「变更/核减/增补/REV」特征：正式上传黑湖时请核对现网原订单并使用 amendOrderNo 原地更新，严禁直接当全新订单重复录入！',
+        )
+      }
+      if (hasScannedOrImage) {
+        const scanGateMsg =
+          '[SCANNED_DOC_HUMAN_VERIFY_REQUIRED] 原件含纯扫描件或图片页（无原生文本层）：低算力视觉模型存在数字误读风险，上传黑湖前必须由业务员对照原图逐行核实规格、数量与单价！'
+        auditWarnings.push(scanGateMsg)
+        pendingSalesDecisions.push(scanGateMsg)
       }
 
       if (items.length === 0) {
@@ -626,14 +655,18 @@ function independentAuditTool(settings) {
 
       // 2. Per-row SKU defect & remark authenticity verification
       const dupFacingRe = /\b(LWN|WN|SO|BL|PL|SW|TH|LJ)(RF|FF|RTJ|MFM|TG)\2\b/i
+      const uncleanedTokenRe = /(?:\d+\s*[寸分]|壁厚\s*\d|[()（）]|\bType\s*\d|\bForm\s*[A-F][12]?\b|WELD\s+NECK\s+FLANGE|SPECTACLE\s+BLIND|SLIP[\s-]*ON\s+FLANGE)/i
       for (const it of items) {
         const code = String(it.finishedCode || '')
         const src = String(it.sourceText || '')
         if (dupFacingRe.test(code)) {
           blockingIssues.push(`第 ${it.seq} 行成品编码出现粘连重复密封面缺陷: "${code}"`)
         }
-        if (code.includes('[缺')) {
+        if (code.includes('[缺') || code.includes('[待确认')) {
           blockingIssues.push(`第 ${it.seq} 行存在未补齐的必填规格占位符: "${code}"`)
+        }
+        if (!it.isNonStandard && uncleanedTokenRe.test(code)) {
+          blockingIssues.push(`第 ${it.seq} 行标准件成品编码残留未归一双语/口语词块: "${code}"`)
         }
         // Check custom thickness reflected in code
         const thkMatch = /(?:盘厚|总厚|法兰厚|盲板厚|厚度)\s*(?:按|改|为)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(src)

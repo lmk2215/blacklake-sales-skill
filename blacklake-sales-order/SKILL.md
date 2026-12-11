@@ -20,7 +20,7 @@ description: >-
 > #### 1️⃣ 宿主环境三态自动分流铁律（必须严格执行！）
 > - **🟢 环境 A：Google Antigravity（反重力平台）**
 >   - **判定**：当前智能体宿主为 Antigravity（进程树/环境变量含 `ANTIGRAVITY_AGENT`）。
->   - **动作**：**已原生高算力适配 → 正常运行下方标准工作流**（技能目录位于 `%USERPROFILE%\.gemini\config\skillslacklake-sales-order\`，无需安装 `dsh` 插件）。
+>   - **动作**：**已原生高算力适配 → 正常运行下方标准工作流**（技能目录位于 `%USERPROFILE%\.gemini\config\skills\blacklake-sales-order\`，无需安装 `dsh` 插件）。
 > - **🔵 环境 B：DeepSeek Harness（`dsh` 客户端 / CLI）**
 >   - **判定**：当前智能体宿主为 DeepSeek Harness（系统身份含 `DeepSeek Harness` 或运行于 `.dsh` 环境）。
 >   - **动作**：**必须通过专属特化插件运行 → 直接自动安装 `dsh-blacklake-sales` 插件**！

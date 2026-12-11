@@ -1,7 +1,7 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.8",
-  "updatedAt": "2026-12-10",
+  "version": "3.4.9",
+  "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
   "repoName": "blacklake-sales-skill",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.9",
+      "date": "2026-12-11",
+      "highlights": [
+        "多轮极端边缘场景压测加固：覆盖口语寸/分与毫米壁厚、欧标Type/Form跨列错位填参、双语数字前缀、异构短节TOE、日标SUS材质、管系未定防误吸及嵌图DISPIMG与#REF!公式错误双重门禁"
+      ]
+    },
     {
       "version": "3.4.8",
       "date": "2026-12-10",
