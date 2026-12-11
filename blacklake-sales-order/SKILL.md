@@ -49,11 +49,11 @@ description: >-
 
 ## 二、标准全链路解析、审阅与上传工作流（核心算法已封装于闭源引擎 `bin/bl_cli.exe`）
 
-### 第 1 步：多格式文件前置分流、全息紧凑原文与自动转图直出（免账号 · 本地只读 · 零临时脚本）
+### 第 1 步：多格式异构合同前置分流、全息紧凑原文与按需转图（免账号 · 本地只读）
 ```bash
 python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件或文件夹>" --compact --out "./preflight_out/intake_manifest.json"
 ```
-- **一趟直出全表紧凑文本 + 视觉图片**：`--compact` 会一步输出剥离空白尾列的紧凑全表/全页原文（格内 `1×N` 多行自动标为 `⏎` 并自动预警跨列行数失配，同时落盘纯文本 `./preflight_out/intake_compact.txt`），并自动把纯扫描 PDF 页（200-DPI）及 Excel `=DISPIMG()` 嵌图导出为 `./preflight_out/_vision_assets/*.png`（在反重力中直接调用 `read_file` 查看该 PNG 即可，**无需再手写临时 Python 读表或转图脚本**）。
+- **按需轻量原则**：若输入已是填好的标准审阅表/标准模板 Excel，可直接跳至第 2 步运行 `bl_preflight.py --excel "<模板>.xlsx"` 零额外开销直出；对于异构客户原件（多表脏 Excel、PDF、扫描件、Word、ZIP），`--compact` 会一步输出剥离空白尾列的紧凑原文（落盘 `./preflight_out/intake_compact.txt` 并预警 `1×N` 跨列换行失配），且**仅当检出纯扫描 PDF 页或 `=DISPIMG()` 嵌图时**才自动导出 `./preflight_out/_vision_assets/*.png` 供 `read_file` 多模态直读（避免导出常规表格的装饰抬头 Logo）。
 
 ### 第 2 步：提取结构化 `order_input.json` 并调用闭源预检引擎（免账号可直接运行！）
 将客户原件信息如实提取为 `order_input.json`（保留原件写法；编码归一、五大产品大类分流、国际标准大×小/主管×支管翻转、钢管定尺与双端代号校验、通用/定制毛坯分流、定制工艺自动落入全 6 模块专属字段「特殊工艺要求」而不占用产品规格/型号、以及非产品费用剥离均由闭源引擎自动完成）：

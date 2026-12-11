@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.16",
+  "version": "3.4.17",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.17",
+      "date": "2026-12-11",
+      "highlights": [
+        "精细化按需开销与壁厚解析：bl_intake仅在检出DISPIMG或纯贴图工作表时解包嵌图(避免误导出常规Excel页眉Logo)，并补齐美标英寸分数壁厚(3/8in->STD、1/2in->XS)与中文壁厚前缀英寸换算"
+      ]
+    },
     {
       "version": "3.4.16",
       "date": "2026-12-11",
