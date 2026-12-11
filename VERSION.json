@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.19",
+  "version": "3.4.20",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.20",
+      "date": "2026-12-11",
+      "highlights": [
+        "将ENF正式定义为独立密封面(成品建码WNENF，L2毛坯自动共用RTJ高凸台通用毛坯)，将SQ严格定义为特殊工艺"
+      ]
+    },
     {
       "version": "3.4.19",
       "date": "2026-12-11",

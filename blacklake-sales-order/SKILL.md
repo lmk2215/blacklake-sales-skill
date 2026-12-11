@@ -74,7 +74,7 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
       "sourceText": "该行原件完整原文(供双向同色校对高亮)",
       "category": "法兰 | 对焊管件 | 高压管件 | 低压管件 | 钢管 | 圆棒",
       "productType": "原件产品类型(如 WN / Type 11B1 / 90° ELBOW / SEAMLESS PIPE 等)",
-      "facing": "密封面/连接方式/钢管双端代号(如 RF / B1 / RTJ / BW / SW / NPT / PBE / BBE / TBE / BOE / TOE)",
+      "facing": "密封面/连接方式/钢管双端代号(如 RF / B1 / RTJ / ENF / BW / SW / NPT / PBE / BBE / TBE / BOE / TOE)",
       "size": "原件尺寸",
       "schedule": "原件壁厚",
       "pressure": "原件压力",
