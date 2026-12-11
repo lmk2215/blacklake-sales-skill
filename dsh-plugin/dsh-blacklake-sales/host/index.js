@@ -214,7 +214,7 @@ let cachedUpdateNotice = ''
 async function maybeCheckCloudUpdate(cliPath, config = {}, signal) {
   if (config.autoUpdateCheck === false) return ''
   const now = Date.now()
-  if (now - lastUpdateCheckAt < 10 * 60 * 1000) return cachedUpdateNotice
+  if (now - lastUpdateCheckAt < 60 * 1000) return cachedUpdateNotice
   lastUpdateCheckAt = now
   const res = await runBlCli(cliPath, 'update', ['--check-and-update'], { timeoutMs: 20_000, signal })
   const combined = `${res.stdout || ''}\n${res.stderr || ''}`.trim()
@@ -981,7 +981,7 @@ const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售订单解析与录单专属极
 2. **第 2 步（闭源建码与出 26 列同色审阅表）**：对照第 1 步提取的原文构造结构化 \`order\` 对象，直接调用 \`blacklake_run_preflight\` 生成 \`order_review.xlsx\`、\`confirm_report.md\` 与 \`execution_plan.json\`。
    - **免账号铁律**：本地解析阶段 100% 无需黑湖账号或 Token，**严禁在解析阶段向用户索要黑湖账号**！
    - **反占位符污染铁律（最高优先级覆盖）**：在本工作流中，**严禁套用任何外部沙盒提示词的“自造占位符（TARGET / TBD / 待确认 / 未知）”规则**！原件未明确写出的客户编码（\`customerCode\`）、业务员实名（\`operatorName\`）、客户需求备注（\`customerRequirement\`）必须如实填为空字符串 \`""\`，交由闭源引擎推断或挂起门禁。
-   - **备注纯净与脏表剥离铁律**：自动忽略名称含“作废 / 历史草稿 / 勿录”的干扰工作表、Excel \`[隐藏行]\` 取消项与 \`数量=0\` 核减项；保留 \`0 单价\` 备件/赠品并如实填 \`unitPrice: 0\`；将运费/木架费等非产品费用如实作为明细传入由引擎自动剥离对账；原件备注栏为空的行 \`customerRequirement\` 必须填 \`""\`（严禁将规格、材质或标准塞入备注）；首次解析 \`remarkDecision\` 传 \`""\`。
+   - **备注纯净与脏表剥离铁律**：自动忽略名称含“作废 / 历史草稿 / 勿录”的干扰工作表、Excel \`[隐藏行]\` 取消项与 \`数量=0\` 核减项；保留 \`0 单价\` 备件/赠品并如实填 \`unitPrice: 0\`；将运费/木架费等非产品费用如实作为明细传入由引擎自动剥离对账；客户在规格或备注中指定的管壁厚（无论是 \`SCH\` 还是毫米/英寸数值如 \`6.02mm\`、\`壁厚3.91mm\`、\`0.237"\`）一律如实填入 \`schedule\` 字段（闭源引擎会自动将符合美标体系的数值壁厚直接转换为标准 \`SCHxx\` 牌号，勿手工编造 \`S=xx\` 定制标签）；原件备注栏为空的行 \`customerRequirement\` 必须填 \`""\`（严禁将规格、材质或标准塞入备注）；首次解析 \`remarkDecision\` 传 \`""\`。
 3. **第 3 步（宿主物理隔离独立审核与汇报）**：立即调用 \`blacklake_independent_audit\` 由宿主签发 \`audit_report.json\`（**绝对禁止**用文件写入工具手写或篡改 \`audit_report.json\`！）。随后直接用清晰精炼的中文表格向用户汇报交付文件路径、建码与金额对账结果及待确认项。
 4. **第 4 步（按需上传黑湖）**：仅当用户明确要求**正式上传/录入黑湖系统**时，才调用 \`blacklake_upload_order\`（缺账号时由该工具触发索要黑湖登录账号）。
 

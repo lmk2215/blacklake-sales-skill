@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.11",
+  "version": "3.4.12",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.12",
+      "date": "2026-12-11",
+      "highlights": [
+        "修复美标及磅级体系产品指定毫米或英寸壁厚误转S=xx定制问题：内置ASME B36.19M与B36.10M全口径(DN6-DN1200)标准壁厚表，支持单/双端毫米壁厚、英寸壁厚、尺寸列拼接壁厚及备注指定壁厚自动转换为标准SCH牌号"
+      ]
+    },
     {
       "version": "3.4.11",
       "date": "2026-12-11",
