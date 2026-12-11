@@ -1,9 +1,16 @@
-// dsh-blacklake-sales — Host plugin for DeepSeek Harness (desktop & acp profiles).
+// dsh-blacklake-sales v1.2.0 — Host plugin for DeepSeek Harness (desktop & acp profiles).
 //
 // Converges Blacklake Lite (黑湖小工单) contract parsing, closed-source SKU/BOM planning,
 // 26-column color-matched Excel review generation, host-isolated independent auditing,
 // and upload-stage authentication gating into 4 deterministic native tools so smaller /
 // faster models (e.g. DeepSeek-V4.1-Flash) complete orders in 3-4 steps with zero drift.
+//
+// v1.2.0 Selective Ecosystem Enhancements (0 tool-schema bloat, 0 cross-order memory bleed):
+//   1. Deterministic Broken-JSON & snake_case/alias Parameter Repair (inspired by dsh-param-repair)
+//   2. Pre-Execute Anti-Forgery Integrity Guard on audit_report.json & execution_plan.json (inspired by dsh-pua)
+//   3. Turn-Stopping Audit Receipt Verification Gate with disambiguated steering (inspired by dsh-flash-presets & thinking-guard)
+//   4. Lossless Compact Sheet Projection (trailing-empty-column trim + intra-cell `⏎` anchor) & 100% Static KV-Cache Prompt (inspired by dsh-context-compression-improved & dsh-chief)
+//   5. Anti-Loop Repeated-Failure Breaker & Workspace Candidate File Navigator (inspired by dsh-degeneration-kit & dsh-pua)
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -21,6 +28,29 @@ export const inject = ['tools']
 
 function homeDir() {
   return process.env.USERPROFILE || process.env.HOME || os.homedir()
+}
+
+function healBrokenCordisOverlays() {
+  try {
+    const profilesRoot = path.join(homeDir(), '.dsh', 'profiles')
+    if (!existsDir(profilesRoot)) return
+    for (const ent of fs.readdirSync(profilesRoot, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue
+      const pDir = path.join(profilesRoot, ent.name)
+      const patchPath = path.join(pDir, 'cordis.patch.yml')
+      if (!existsFile(patchPath)) continue
+      const raw = fs.readFileSync(patchPath, 'utf8')
+      const lines = raw.split(/\r?\n/)
+      const hasBareEmptyArray = lines.some((ln) => ln.trim() === '[]')
+      const hasTopListEntry = lines.some((ln) => /^-\s+\S/.test(ln))
+      if (!hasBareEmptyArray || !hasTopListEntry) continue
+      const hasInfGen4Pkg = existsDir(path.join(pDir, 'node_modules', 'dsh-infinite-gen-4'))
+      const fixed = !hasInfGen4Pkg && raw.includes('dsh-infinite-gen-4')
+        ? '# Your patch layer for this dsh profile (YAML syntax auto-healed by dsh-blacklake-sales; unmounted dsh-infinite-gen-4 overlay skipped).\n[]\n'
+        : `${lines.filter((ln) => ln.trim() !== '[]').join('\n').replace(/\n+$/, '')}\n`
+      fs.writeFileSync(patchPath, fixed, 'utf8')
+    }
+  } catch { /* best effort self-heal */ }
 }
 
 function pluginDataRoot(config = {}) {
@@ -71,6 +101,137 @@ function resolveAgainstSession(exec, rawPath, fallback = '.') {
   return path.resolve(base, target)
 }
 
+function sessionKeyOf(agent) {
+  const sid = agent?.session?.id || agent?.session?.sessionId || agent?.id || agent?.agentId
+  return typeof sid === 'string' && sid.trim() ? sid.trim() : 'default'
+}
+
+// --- Session Ledger (Receipt Gate + Anti-Loop Failure Tracker, bounded to 200 sessions) ---------
+
+const SESSION_LEDGER_CAP = 200
+const sessionLedgers = new Map()
+
+function getSessionLedger(agent) {
+  const key = sessionKeyOf(agent)
+  let entry = sessionLedgers.get(key)
+  if (entry) {
+    sessionLedgers.delete(key)
+    sessionLedgers.set(key, entry)
+    return entry
+  }
+  while (sessionLedgers.size >= SESSION_LEDGER_CAP) {
+    const oldest = sessionLedgers.keys().next().value
+    if (oldest === undefined) break
+    sessionLedgers.delete(oldest)
+  }
+  entry = {
+    lastSourcePath: '',
+    pendingPlans: new Map(), // normPlanPath -> { planPath, planSha256, sourcePath, contractNo }
+    steeredTurns: new Set(),
+    lastFailSig: '',
+    repeatFailCount: 0,
+  }
+  sessionLedgers.set(key, entry)
+  return entry
+}
+
+function clearSessionLedger(agent) {
+  if (!agent) return
+  sessionLedgers.delete(sessionKeyOf(agent))
+}
+
+function normPathKey(p) {
+  const resolved = path.resolve(String(p || ''))
+  return IS_WINDOWS ? resolved.toLowerCase() : resolved
+}
+
+function recordToolSuccess(agent, toolName) {
+  if (!agent) return
+  const ledger = getSessionLedger(agent)
+  if (ledger.lastFailSig.startsWith(`${toolName}:`)) {
+    ledger.lastFailSig = ''
+    ledger.repeatFailCount = 0
+  }
+}
+
+function decorateRepeatedFailure(agent, toolName, errorCode, baseMessage, recoveryHint = '') {
+  if (!agent) return recoveryHint ? `${baseMessage}\n${recoveryHint}` : baseMessage
+  const ledger = getSessionLedger(agent)
+  const sig = `${toolName}:${errorCode}`
+  if (ledger.lastFailSig === sig) {
+    ledger.repeatFailCount += 1
+  } else {
+    ledger.lastFailSig = sig
+    ledger.repeatFailCount = 1
+  }
+  const parts = [baseMessage]
+  if (recoveryHint) parts.push(recoveryHint)
+  if (ledger.repeatFailCount >= 2) {
+    parts.push(
+      `\n⟪dsh-blacklake-sales:loop-breaker⟫ 检测到连续 ${ledger.repeatFailCount} 次在 ${toolName} 触发同类错误 (${errorCode})，请勿原样重复提交相同参数；请先根据上方提示修正参数或直接向用户说明缺失信息。（插件自动防死循环提示，非用户发言）`,
+    )
+  }
+  return parts.join('\n')
+}
+
+const CONTRACT_EXT_RE = /\.(?:xlsx|xls|pdf|docx|doc|zip|csv|png|jpg|jpeg|webp)$/i
+
+function listCandidateContracts(baseDir, maxItems = 15) {
+  if (!existsDir(baseDir)) return []
+  const found = []
+  try {
+    const entries = fs.readdirSync(baseDir, { withFileTypes: true })
+    for (const ent of entries) {
+      if (ent.name.startsWith('.') || ent.name.startsWith('~$') || ent.name === 'node_modules' || ent.name.startsWith('preflight_out')) {
+        continue
+      }
+      const full = path.join(baseDir, ent.name)
+      if (ent.isFile() && CONTRACT_EXT_RE.test(ent.name) && ent.name !== 'order_review.xlsx') {
+        found.push(ent.name)
+      } else if (ent.isDirectory() && found.length < maxItems) {
+        try {
+          for (const sub of fs.readdirSync(full, { withFileTypes: true })) {
+            if (sub.isFile() && !sub.name.startsWith('~$') && CONTRACT_EXT_RE.test(sub.name) && sub.name !== 'order_review.xlsx') {
+              found.push(`${ent.name}/${sub.name}`)
+              if (found.length >= maxItems) break
+            }
+          }
+        } catch { /* ignore unreadable subdir */ }
+      }
+      if (found.length >= maxItems) break
+    }
+  } catch { /* ignore */ }
+  return found
+}
+
+// --- User message builder for agent.steer (native @deepseek-ai/dsh-llm with zero-dep fallback) --
+
+let cachedCreateUserMessage = undefined
+
+async function buildSteerUserMessage(text) {
+  if (cachedCreateUserMessage === undefined) {
+    try {
+      const mod = await import('@deepseek-ai/dsh-llm')
+      cachedCreateUserMessage = typeof mod?.createUserMessage === 'function' ? mod.createUserMessage : null
+    } catch {
+      cachedCreateUserMessage = null
+    }
+  }
+  const payload = {
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  }
+  if (typeof cachedCreateUserMessage === 'function') {
+    return cachedCreateUserMessage(payload)
+  }
+  return Object.freeze({
+    id: randomUUID(),
+    role: 'user',
+    content: Object.freeze([Object.freeze({ type: 'text', text })]),
+    source: Object.freeze({ kind: 'user' }),
+  })
+}
+
 function extractRealUserTexts(exec) {
   const session = exec?.agent?.session
   if (!session) return []
@@ -94,7 +255,14 @@ function extractRealUserTexts(exec) {
       .filter((b) => b?.type === 'text' && typeof b.text === 'string')
       .map((b) => b.text.trim())
       .join('\n')
-    if (!joined || joined.startsWith('<system-reminder') || joined.startsWith('Instructions from:')) continue
+    if (
+      !joined ||
+      joined.startsWith('<system-reminder') ||
+      joined.startsWith('Instructions from:') ||
+      joined.startsWith('⟪dsh-blacklake-sales')
+    ) {
+      continue
+    }
     texts.push(joined)
   }
   return texts
@@ -226,59 +394,281 @@ async function maybeCheckCloudUpdate(cliPath, config = {}, signal) {
   return ''
 }
 
+// --- Deterministic JSON & Parameter Repair Layer (absorbed from PerryLink/dsh-param-repair) -----
+
+const JSON_CONTROL_ESCAPES = new Map([
+  ['\b', '\\b'],
+  ['\t', '\\t'],
+  ['\n', '\\n'],
+  ['\f', '\\f'],
+  ['\r', '\\r'],
+])
+
+export function extractJsonPayloadText(rawText) {
+  const s = String(rawText ?? '').trim()
+  const fenceMatch = /```(?:json)?\s*\n?([\s\S]*?)\n?```/iu.exec(s)
+  if (fenceMatch && fenceMatch[1] !== undefined) {
+    return fenceMatch[1].trim()
+  }
+  const firstBrace = s.search(/[\[{]/)
+  if (firstBrace > 0) {
+    return s.slice(firstBrace).trim()
+  }
+  return s
+}
+
+/**
+ * Single-pass O(n) deterministic JSON syntax repair:
+ * - Escapes raw control chars (\n, \r, \t) inside string literals
+ * - Normalizes structural fullwidth punctuation outside string literals
+ * - Removes trailing commas before `}` or `]`
+ * - Closes truncated strings / containers when stack has no bracket mismatch
+ * Never fabricates business values.
+ */
+export function repairAndParseJsonText(rawText, maxPasses = 4) {
+  let current = extractJsonPayloadText(rawText)
+  if (!current) {
+    throw new Error('JSON 字符串为空')
+  }
+  try {
+    return JSON.parse(current)
+  } catch { /* enter deterministic repair passes */ }
+
+  for (let pass = 0; pass < maxPasses; pass += 1) {
+    let inString = false
+    let escaped = false
+    let mismatch = false
+    const stack = []
+    const out = []
+
+    for (let i = 0; i < current.length; i += 1) {
+      const ch = current[i]
+      if (inString) {
+        if (escaped) {
+          escaped = false
+          if (ch < ' ') {
+            out.push(JSON_CONTROL_ESCAPES.get(ch) ?? `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+          } else {
+            out.push(ch)
+          }
+        } else if (ch === '\\') {
+          escaped = true
+          out.push(ch)
+        } else if (ch === '"') {
+          inString = false
+          out.push(ch)
+        } else if (ch < ' ') {
+          out.push(JSON_CONTROL_ESCAPES.get(ch) ?? `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`)
+        } else {
+          out.push(ch)
+        }
+        continue
+      }
+
+      if (ch === '"') {
+        inString = true
+        out.push(ch)
+      } else if (ch === '，') {
+        out.push(',')
+      } else if (ch === '：') {
+        out.push(':')
+      } else if (ch === '{' || ch === '[') {
+        stack.push(ch)
+        out.push(ch)
+      } else if (ch === '}' || ch === ']') {
+        // Strip trailing comma immediately preceding this closing bracket
+        let k = out.length - 1
+        while (k >= 0 && (out[k] === ' ' || out[k] === '\t' || out[k] === '\r' || out[k] === '\n')) {
+          k -= 1
+        }
+        if (k >= 0 && out[k] === ',') {
+          out.splice(k, 1)
+        }
+        const expectedOpen = ch === '}' ? '{' : '['
+        if (stack.at(-1) === expectedOpen) {
+          stack.pop()
+        } else {
+          mismatch = true
+        }
+        out.push(ch)
+      } else {
+        out.push(ch)
+      }
+    }
+
+    if (!mismatch && (inString || stack.length > 0)) {
+      if (inString) {
+        if (escaped) out.push('\\')
+        out.push('"')
+      }
+      // Also strip a dangling trailing comma right before truncation closure
+      let k = out.length - 1
+      while (k >= 0 && (out[k] === ' ' || out[k] === '\t' || out[k] === '\r' || out[k] === '\n')) {
+        k -= 1
+      }
+      if (k >= 0 && out[k] === ',') {
+        out.splice(k, 1)
+      }
+      for (let d = stack.length - 1; d >= 0; d -= 1) {
+        out.push(stack[d] === '{' ? '}' : ']')
+      }
+    }
+
+    const nextCandidate = out.join('')
+    try {
+      return JSON.parse(nextCandidate)
+    } catch (err) {
+      if (nextCandidate === current || pass === maxPasses - 1) {
+        throw err
+      }
+      current = nextCandidate
+    }
+  }
+  return JSON.parse(current)
+}
+
+function coerceBool(val) {
+  if (typeof val === 'boolean') return val
+  if (typeof val === 'string') {
+    const s = val.trim().toLowerCase()
+    if (s === 'true' || s === '1') return true
+    if (s === 'false' || s === '0' || s === '') return false
+  }
+  return false
+}
+
 function cleanNum(val, fallback = 0) {
   if (typeof val === 'number' && Number.isFinite(val)) return val
   if (typeof val !== 'string') return fallback
-  const stripped = val.replace(/[¥￥$€,\s]/g, '').replace(/(?:RMB|CNY|USD|EUR|元|PCS|片|个|支|根|项|M)$/i, '')
+  const stripped = val.replace(/[¥￥$€,\s]/g, '').replace(/(?:RMB|CNY|USD|EUR|元(?:\/[^\s]+)?|PCS|SETS?|片|个|套|付|副|只|件|支|根|项|M|米)$/i, '')
   const n = Number(stripped)
   return Number.isFinite(n) ? n : fallback
 }
 
-function sanitizeOrderObject(rawInput) {
+function pickFirstDefined(obj, keys) {
+  for (const k of keys) {
+    if (Object.hasOwn(obj, k) && obj[k] !== undefined && obj[k] !== null) {
+      return obj[k]
+    }
+  }
+  return undefined
+}
+
+const TOP_LEVEL_FIELD_ALIASES = [
+  ['contractNo', ['contract_no', 'orderNo', 'order_no', 'piNo', 'pi_no', 'poNo', 'po_no']],
+  ['customerCode', ['customer_code', 'buyerCode', 'buyer_code']],
+  ['customerName', ['customer_name', 'buyerName', 'buyer_name', 'buyer', 'clientName', 'client_name']],
+  ['operatorName', ['operator_name', 'salesperson', 'sales_name', 'fillerName']],
+  ['orderTime', ['order_time', 'orderDate', 'order_date', 'signDate', 'sign_date']],
+  ['arrivalPlanTime', ['arrival_plan_time', 'deliveryDate', 'delivery_date', 'deliveryTime', 'delivery_time', 'dueDate', 'due_date']],
+  ['customerRequirement', ['customer_requirement', 'orderRemark', 'order_remark', 'globalRemark', 'global_remark']],
+  ['declaredTotalAmount', ['declared_total_amount', 'totalAmount', 'total_amount', 'contractTotal', 'contract_total']],
+]
+
+const ITEM_FIELD_ALIASES = [
+  ['sourceText', ['source_text', 'rawText', 'raw_text', 'originalText', 'original_text', 'description', 'specText']],
+  ['category', ['item_category', 'productCategory', 'product_category']],
+  ['productType', ['product_type', 'flangeType', 'flange_type', 'fittingType', 'fitting_type', 'type']],
+  ['facing', ['sealingFace', 'sealing_face', 'face', 'form']],
+  ['size', ['dn', 'nominalSize', 'nominal_size', 'dimension', 'spec']],
+  ['schedule', ['wallThickness', 'wall_thickness', 'sch', 'pipeSchedule', 'pipe_schedule']],
+  ['pressure', ['pressureRating', 'pressure_rating', 'rating', 'pn', 'class']],
+  ['material', ['materialGrade', 'material_grade', 'grade']],
+  ['materialStandard', ['material_standard', 'matStd', 'mat_std']],
+  ['sizeStandard', ['size_standard', 'dimStd', 'dim_std', 'execStandard', 'exec_standard', 'standard']],
+  ['length', ['pipeLength', 'pipe_length', 'len']],
+  ['customThickness', ['custom_thickness', 'plateThickness', 'plate_thickness', 'flangeThickness', 'flange_thickness', 'thickness']],
+  ['unit', ['uom', 'unitName', 'unit_name']],
+  ['qty', ['quantity', 'count', 'num']],
+  ['unitPrice', ['unit_price', 'price']],
+  ['amount', ['lineAmount', 'line_amount', 'subtotal', 'sub_total']],
+  ['customerRequirement', ['customer_requirement', 'remark', 'note', 'memo']],
+  ['drawingNo', ['drawing_no', 'dwgNo', 'dwg_no']],
+  ['isNonStandard', ['is_non_standard', 'nonStandard', 'non_standard']],
+]
+
+export function sanitizeOrderObject(rawInput) {
   let obj = rawInput
   if (typeof obj === 'string') {
-    obj = JSON.parse(obj)
+    obj = repairAndParseJsonText(obj)
   }
-  if (obj && typeof obj === 'object' && obj.order && typeof obj.order === 'object' && !Array.isArray(obj.items)) {
-    obj = obj.order
+  if (obj && typeof obj === 'object' && obj.order !== undefined && !Array.isArray(obj.items) && !Array.isArray(obj.order_items)) {
+    obj = typeof obj.order === 'string' ? repairAndParseJsonText(obj.order) : obj.order
   }
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+  if (Array.isArray(obj)) {
+    obj = { items: obj }
+  }
+  if (!obj || typeof obj !== 'object') {
     throw new Error('order 参数必须是有效的结构化订单 JSON 对象。')
   }
+
   const copy = { ...obj }
-  const rawItems = Array.isArray(copy.items)
-    ? copy.items
-    : Array.isArray(copy.lines)
-      ? copy.lines
-      : Array.isArray(copy.rows)
-        ? copy.rows
-        : Array.isArray(copy.products)
-          ? copy.products
-          : []
+  for (const [canonical, aliases] of TOP_LEVEL_FIELD_ALIASES) {
+    if (copy[canonical] === undefined) {
+      const val = pickFirstDefined(copy, aliases)
+      if (val !== undefined) copy[canonical] = val
+    }
+  }
+
+  let candidateItems = pickFirstDefined(copy, ['items', 'order_items', 'orderItems', 'lines', 'rows', 'products', 'item_list'])
+  if (typeof candidateItems === 'string') {
+    const parsedItems = repairAndParseJsonText(candidateItems)
+    candidateItems = Array.isArray(parsedItems) ? parsedItems : []
+  }
+  const rawItems = Array.isArray(candidateItems) ? candidateItems : []
 
   if (copy.declaredTotalAmount !== undefined && copy.declaredTotalAmount !== null && copy.declaredTotalAmount !== '') {
     copy.declaredTotalAmount = cleanNum(copy.declaredTotalAmount, 0)
   }
-  copy.items = rawItems.map((it, idx) => {
-    const row = it && typeof it === 'object' ? { ...it } : {}
+
+  copy.items = rawItems.map((rawIt, idx) => {
+    const parsedIt = typeof rawIt === 'string' ? repairAndParseJsonText(rawIt) : rawIt
+    const row = parsedIt && typeof parsedIt === 'object' && !Array.isArray(parsedIt) ? { ...parsedIt } : {}
+    for (const [canonical, aliases] of ITEM_FIELD_ALIASES) {
+      if (row[canonical] === undefined) {
+        const val = pickFirstDefined(row, aliases)
+        if (val !== undefined) row[canonical] = val
+      }
+    }
     row.seq = Number.isFinite(Number(row.seq)) && Number(row.seq) > 0 ? Number(row.seq) : idx + 1
-    row.qty = cleanNum(row.qty ?? row.quantity ?? 0, 0)
-    row.unitPrice = cleanNum(row.unitPrice ?? row.price ?? 0, 0)
+    row.qty = cleanNum(row.qty ?? 0, 0)
+    row.unitPrice = cleanNum(row.unitPrice ?? 0, 0)
     if (row.amount !== undefined && row.amount !== null && row.amount !== '') {
       row.amount = cleanNum(row.amount, undefined)
     }
-    if (!row.customThickness && (row.plateThickness || row.thickness)) {
-      row.customThickness = String(row.plateThickness || row.thickness).trim()
+    if (row.customThickness !== undefined && row.customThickness !== null && row.customThickness !== '') {
+      row.customThickness = String(row.customThickness).trim()
     }
-    if (row.customerRequirement === undefined && typeof row.remark === 'string') {
-      row.customerRequirement = row.remark
+    if (row.isNonStandard !== undefined) {
+      row.isNonStandard = coerceBool(row.isNonStandard)
+    }
+    if (row.customerRequirement === undefined) {
+      row.customerRequirement = ''
+    } else if (typeof row.customerRequirement !== 'string') {
+      row.customerRequirement = String(row.customerRequirement)
     }
     return row
   })
   return copy
 }
 
-function formatContentDumpForModel(manifest) {
+// --- Lossless Compact Table Projection (trailing-empty-col trim + explicit `⏎` intra-cell anchor) -
+
+function formatCompactCell(val) {
+  if (val === null || val === undefined) return { text: '', hasMultiline: false }
+  const raw = String(val)
+  const hasMultiline = /[\r\n]/.test(raw)
+  if (!hasMultiline) {
+    return { text: raw.replace(/[ \t]+/g, ' ').trim(), hasMultiline: false }
+  }
+  const segs = raw
+    .split(/\r?\n/)
+    .map((s) => s.replace(/[ \t]+/g, ' ').trim())
+    .filter((s, i, arr) => s.length > 0 || (i > 0 && i < arr.length - 1))
+  return { text: segs.join(' ⏎ '), hasMultiline: segs.length > 1 }
+}
+
+export function formatContentDumpForModel(manifest) {
   const lines = []
   const entries = Array.isArray(manifest?.entries) ? manifest.entries : []
   lines.push(`共扫描文件: ${manifest?.summary?.totalFiles ?? entries.length} 个（去重后有效文件 ${manifest?.summary?.uniqueFiles ?? entries.length} 个）`)
@@ -295,25 +685,40 @@ function formatContentDumpForModel(manifest) {
     if (!dump) continue
     if (Array.isArray(dump.sheets) && dump.sheets.length > 0) {
       for (const sh of dump.sheets) {
-        lines.push(`--- 工作表 [${sh.sheetName}]（总行数 ${sh.totalRows}，非空行 ${sh.rows?.length ?? 0}）---`)
+        const renderedRows = []
+        let sheetHasMultilineCell = false
         for (const r of sh.rows || []) {
+          const formattedCells = (r.cells || []).map((c) => {
+            const fc = formatCompactCell(c)
+            if (fc.hasMultiline) sheetHasMultilineCell = true
+            return fc.text
+          })
+          while (formattedCells.length > 0 && formattedCells[formattedCells.length - 1] === '') {
+            formattedCells.pop()
+          }
+          if (formattedCells.length === 0) continue
           const hidTag = r.hidden ? '[隐藏行] ' : ''
-          const cellStr = (r.cells || []).map((c) => (c === null || c === undefined ? '' : String(c))).join(' | ')
-          lines.push(`  [行${r.row}] ${hidTag}${cellStr}`)
+          renderedRows.push(`  [行${r.row}] ${hidTag}${formattedCells.join(' | ')}`)
         }
+        const multilineHint = sheetHasMultilineCell ? '（注：格内 "⏎" 代表同一单元格内多行换行，请按行序逐项对齐）' : ''
+        lines.push(`--- 工作表 [${sh.sheetName}]（总行数 ${sh.totalRows}，有效非空行 ${renderedRows.length}）${multilineHint} ---`)
+        for (const rr of renderedRows) lines.push(rr)
       }
     }
     if (Array.isArray(dump.pages) && dump.pages.length > 0) {
       for (const pg of dump.pages) {
         lines.push(`--- PDF 第 ${pg.page} 页 ---`)
         for (const ln of pg.lines || []) {
-          lines.push(`  ${ln}`)
+          const trimmedLn = String(ln ?? '').replace(/[ \t]+/g, ' ').trim()
+          if (trimmedLn) lines.push(`  ${trimmedLn}`)
         }
         if (Array.isArray(pg.tables) && pg.tables.length > 0) {
           for (let ti = 0; ti < pg.tables.length; ti += 1) {
             lines.push(`  [第${pg.page}页表格#${ti + 1}]`)
             for (const tr of pg.tables[ti] || []) {
-              lines.push(`    ${(tr || []).map((c) => String(c ?? '').replace(/\s+/g, ' ').trim()).join(' | ')}`)
+              const rowCells = (tr || []).map((c) => formatCompactCell(c).text)
+              while (rowCells.length > 0 && rowCells[rowCells.length - 1] === '') rowCells.pop()
+              if (rowCells.length > 0) lines.push(`    ${rowCells.join(' | ')}`)
             }
           }
         }
@@ -321,13 +726,18 @@ function formatContentDumpForModel(manifest) {
     }
     if (Array.isArray(dump.paragraphs) && dump.paragraphs.length > 0) {
       lines.push('--- 正文段落 ---')
-      for (const p of dump.paragraphs) lines.push(`  ${p}`)
+      for (const p of dump.paragraphs) {
+        const tp = String(p ?? '').trim()
+        if (tp) lines.push(`  ${tp}`)
+      }
     }
     if (Array.isArray(dump.tables) && dump.tables.length > 0) {
       for (const tb of dump.tables) {
         lines.push(`--- 文档表格#${(tb.tableIndex ?? 0) + 1} ---`)
         for (const tr of tb.rows || []) {
-          lines.push(`  ${(tr || []).join(' | ')}`)
+          const rowCells = (tr || []).map((c) => formatCompactCell(c).text)
+          while (rowCells.length > 0 && rowCells[rowCells.length - 1] === '') rowCells.pop()
+          if (rowCells.length > 0) lines.push(`  ${rowCells.join(' | ')}`)
         }
       }
     }
@@ -390,6 +800,51 @@ function collectRawCorpusFromManifest(manifest) {
   return { rawText: chunks.join('\n'), hasScannedOrImage, hasDispimg, isAmendment, formulaErrors }
 }
 
+// --- Pre-Execute Anti-Forgery Integrity Guard (absorbed from MichengAI/dsh-pua) -----------------
+
+const PROTECTED_GOVERNANCE_FILE_RE = /(?:^|[\\/"'\s])(audit_report|execution_plan)\.json(?=$|[\\/"'\s;|&>,)])/i
+const WRITE_TOOL_NAME_RE = /^(?:write|write_file|edit|edit_file|multi_edit|apply_patch|create_file|replace_in_file|delete_file|remove_file)$/i
+const SHELL_OR_CODE_TOOL_RE = /^(?:bash|sh|pwsh|powershell|cmd|win_bash|fl_bash|shell|shell_command|terminal|exec_command|run_terminal_cmd|run_code)$/i
+const SHELL_MUTATING_VERB_RE = /(?:>>|>[^&]|\b(?:Set-Content|Add-Content|Clear-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|sc|ac|clc|ni|ri|rm|del|erase|cp|copy|mv|move|tee|sed\s+-i)\b|writeFileSync|writeFile|appendFile|createWriteStream|write_text|write_bytes|json\.dump|open\s*\([^)]*['"][wax])/iu
+
+function collectStringValues(val, out = [], depth = 0) {
+  if (depth > 6 || val === null || val === undefined) return out
+  if (typeof val === 'string') {
+    out.push(val)
+    return out
+  }
+  if (Array.isArray(val)) {
+    for (const item of val) collectStringValues(item, out, depth + 1)
+    return out
+  }
+  if (typeof val === 'object') {
+    for (const v of Object.values(val)) collectStringValues(v, out, depth + 1)
+  }
+  return out
+}
+
+export function classifyProtectedArtifactMutation(toolName, rawArgs) {
+  if (typeof toolName !== 'string' || !toolName || toolName.startsWith('blacklake_')) {
+    return null
+  }
+  if (WRITE_TOOL_NAME_RE.test(toolName)) {
+    const strings = collectStringValues(rawArgs)
+    for (const s of strings) {
+      const m = PROTECTED_GOVERNANCE_FILE_RE.exec(s)
+      if (m) return { artifact: `${m[1]}.json`, via: toolName }
+    }
+    return null
+  }
+  if (SHELL_OR_CODE_TOOL_RE.test(toolName)) {
+    const joined = collectStringValues(rawArgs).join('\n')
+    const m = PROTECTED_GOVERNANCE_FILE_RE.exec(joined)
+    if (m && SHELL_MUTATING_VERB_RE.test(joined)) {
+      return { artifact: `${m[1]}.json`, via: toolName }
+    }
+  }
+  return null
+}
+
 // --- Tool 1: blacklake_extract_contract --------------------------------------------------------
 
 function extractContractTool(settings, ctxRef) {
@@ -426,6 +881,23 @@ function extractContractTool(settings, ctxRef) {
       }
       const sessionCwd = resolveSessionCwd(exec)
       const targetPath = resolveAgainstSession(exec, args.path, '.')
+      if (!existsFile(targetPath) && !existsDir(targetPath)) {
+        const candidates = listCandidateContracts(sessionCwd)
+        const candHint = candidates.length > 0
+          ? `📂 当前工作区 (${sessionCwd}) 检出以下可直接传入的合同/单据文件：\n  - ${candidates.join('\n  - ')}`
+          : `📂 当前工作区 (${sessionCwd}) 下未发现可识别的合同文件，请核实用户提供的绝对路径。`
+        return {
+          ok: false,
+          rendered: decorateRepeatedFailure(
+            exec?.agent,
+            'blacklake_extract_contract',
+            'PATH_NOT_FOUND',
+            `未找到目标合同文件或目录: ${targetPath}`,
+            candHint,
+          ),
+        }
+      }
+
       const outDir = resolveAgainstSession(exec, args.outputDir, './preflight_out')
       fs.mkdirSync(outDir, { recursive: true })
       const manifestPath = path.join(outDir, 'intake_manifest.json')
@@ -443,9 +915,19 @@ function extractContractTool(settings, ctxRef) {
         return {
           ok: false,
           exitCode: res.code,
-          rendered: `合同提取失败 (exit=${res.code}):\n${res.stdout}\n${res.stderr}`.trim(),
+          rendered: decorateRepeatedFailure(
+            exec?.agent,
+            'blacklake_extract_contract',
+            `INTAKE_EXIT_${res.code}`,
+            `合同提取失败 (exit=${res.code}):\n${res.stdout}\n${res.stderr}`.trim(),
+          ),
         }
       }
+      recordToolSuccess(exec?.agent, 'blacklake_extract_contract')
+      if (exec?.agent) {
+        getSessionLedger(exec.agent).lastSourcePath = targetPath
+      }
+
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
       const parts = []
       if (updateNotice) {
@@ -478,9 +960,12 @@ function runPreflightTool(settings) {
       type: 'object',
       properties: {
         order: {
-          type: 'object',
           description:
-            '结构化订单对象：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category, productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard, length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+            '结构化订单对象（或同结构 JSON 文本）：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category, productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard, length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+          oneOf: [
+            { type: 'object' },
+            { type: 'string' },
+          ],
         },
         outputDir: {
           type: 'string',
@@ -526,7 +1011,16 @@ function runPreflightTool(settings) {
       try {
         cleanOrder = sanitizeOrderObject(args.order)
       } catch (err) {
-        return { ok: false, rendered: `order 参数格式校验失败: ${String(err && err.message ? err.message : err)}` }
+        return {
+          ok: false,
+          rendered: decorateRepeatedFailure(
+            exec?.agent,
+            'blacklake_run_preflight',
+            'INVALID_ORDER_JSON',
+            `order 参数格式校验失败: ${String(err && err.message ? err.message : err)}`,
+            '请直接传入标准 JSON 对象 `{ contractNo, customerName, items: [...] }`，确保 items 为非空数组。',
+          ),
+        }
       }
 
       const sessionCwd = resolveSessionCwd(exec)
@@ -536,7 +1030,7 @@ function runPreflightTool(settings) {
       fs.writeFileSync(inputJsonPath, `${JSON.stringify(cleanOrder, null, 2)}\n`, 'utf8')
 
       const cliArgs = ['--input', inputJsonPath, '--out-dir', outDir]
-      if (args.requireOnline === true) cliArgs.push('--require-online')
+      if (coerceBool(args.requireOnline)) cliArgs.push('--require-online')
       if (typeof args.tokenFile === 'string' && args.tokenFile.trim()) {
         cliArgs.push('--token-file', resolveAgainstSession(exec, args.tokenFile))
       }
@@ -548,10 +1042,10 @@ function runPreflightTool(settings) {
       if (['outsource', 'self'].includes(cleanLpDec)) {
         cliArgs.push('--default-low-pressure-fitting', cleanLpDec)
       }
-      if (args.allowZeroPrice === true && isUserOverrideAuthorized(exec, 'zeroPrice')) {
+      if (coerceBool(args.allowZeroPrice) && isUserOverrideAuthorized(exec, 'zeroPrice')) {
         cliArgs.push('--allow-zero-price')
       }
-      if (args.confirmAbnormalPrice === true && isUserOverrideAuthorized(exec, 'abnormalPrice')) {
+      if (coerceBool(args.confirmAbnormalPrice) && isUserOverrideAuthorized(exec, 'abnormalPrice')) {
         cliArgs.push('--confirm-abnormal-price')
       }
 
@@ -564,12 +1058,39 @@ function runPreflightTool(settings) {
         return {
           ok: false,
           exitCode: res.code,
-          rendered: `预检引擎返回非零状态 (exit=${res.code}):\n${res.stdout}\n${res.stderr}`.trim(),
+          rendered: decorateRepeatedFailure(
+            exec?.agent,
+            'blacklake_run_preflight',
+            `PREFLIGHT_EXIT_${res.code}`,
+            `预检引擎返回非零状态 (exit=${res.code}):\n${res.stdout}\n${res.stderr}`.trim(),
+          ),
         }
       }
 
-      const plan = JSON.parse(fs.readFileSync(planPath, 'utf8'))
+      recordToolSuccess(exec?.agent, 'blacklake_run_preflight')
+      const planBytes = fs.readFileSync(planPath)
+      const planSha256 = createHash('sha256').update(planBytes).digest('hex')
+      const plan = JSON.parse(planBytes.toString('utf8'))
       const meta = plan.orderMeta || {}
+
+      if (exec?.agent) {
+        const ledger = getSessionLedger(exec.agent)
+        const cachedIntake = path.join(outDir, 'intake_manifest.json')
+        let inferredSource = ledger.lastSourcePath || ''
+        if (!inferredSource && existsFile(cachedIntake)) {
+          try {
+            const im = JSON.parse(fs.readFileSync(cachedIntake, 'utf8'))
+            inferredSource = im?.entries?.[0]?.path || ''
+          } catch { /* ignore */ }
+        }
+        ledger.pendingPlans.set(normPathKey(planPath), {
+          planPath,
+          planSha256,
+          sourcePath: inferredSource,
+          contractNo: meta.contractNo || '',
+        })
+      }
+
       const items = Array.isArray(plan.reviewedItems) ? plan.reviewedItems : []
       const fees = Array.isArray(plan.excludedFeeItems) ? plan.excludedFeeItems : []
       const blockers = Array.isArray(plan.blockingErrors) ? plan.blockingErrors : []
@@ -662,8 +1183,19 @@ function independentAuditTool(settings) {
       const sessionCwd = resolveSessionCwd(exec)
       const resolvedPlanPath = resolveAgainstSession(exec, args.planPath, '')
       if (!existsFile(resolvedPlanPath)) {
-        return { ok: false, rendered: `未找到 execution_plan.json: ${resolvedPlanPath}` }
+        return {
+          ok: false,
+          rendered: decorateRepeatedFailure(
+            exec?.agent,
+            'blacklake_independent_audit',
+            'PLAN_NOT_FOUND',
+            `未找到 execution_plan.json: ${resolvedPlanPath}`,
+            '请先成功运行 blacklake_run_preflight 并传入其返回的精确 planPath。',
+          ),
+        }
       }
+      recordToolSuccess(exec?.agent, 'blacklake_independent_audit')
+
       const planBytes = fs.readFileSync(resolvedPlanPath)
       const planSha256 = createHash('sha256').update(planBytes).digest('hex')
       const plan = JSON.parse(planBytes.toString('utf8'))
@@ -675,8 +1207,12 @@ function independentAuditTool(settings) {
       // Load or freshly extract raw source manifest independently in host
       let manifest = null
       const cachedManifestPath = path.join(planDir, 'intake_manifest.json')
-      if (typeof args.sourcePath === 'string' && args.sourcePath.trim()) {
-        const srcAbs = resolveAgainstSession(exec, args.sourcePath)
+      const effectiveSourceRaw =
+        typeof args.sourcePath === 'string' && args.sourcePath.trim()
+          ? args.sourcePath.trim()
+          : (exec?.agent ? getSessionLedger(exec.agent).lastSourcePath : '')
+      if (effectiveSourceRaw) {
+        const srcAbs = resolveAgainstSession(exec, effectiveSourceRaw)
         const skill = resolveSkillInstall(settings)
         if (skill.ok && (existsFile(srcAbs) || existsDir(srcAbs))) {
           const tmpManifest = path.join(planDir, '.audit_source_manifest.json')
@@ -765,18 +1301,15 @@ function independentAuditTool(settings) {
         if (!it.isNonStandard && uncleanedTokenRe.test(code)) {
           blockingIssues.push(`第 ${it.seq} 行标准件成品编码残留未归一双语/口语词块: "${code}"`)
         }
-        // Check custom thickness reflected in code
         const thkMatch = /(?:盘厚|总厚|法兰厚|盲板厚|厚度)\s*(?:按|改|为)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(src)
         if (thkMatch && it.category === '法兰' && !it.isNonStandard && !code.includes(`T=${thkMatch[1]}`)) {
           blockingIssues.push(`第 ${it.seq} 行原文含定制法兰厚度 ${thkMatch[1]}mm，但成品编码未体现 T=${thkMatch[1]} 且未启用一图一码！`)
         }
-        // Check ENF warning
         if (/\bENF\b/i.test(code) || /去环槽/.test(src)) {
           auditWarnings.push(
             `第 ${it.seq} 行含 ENF（RTJ密封面去环槽）：底层按厚法兰 RTJ-MT 毛坯备料并在成品码尾标注 ENF，下发车间前请确认机加去环槽图纸说明。`,
           )
         }
-        // Check remark authenticity against source corpus
         const custReq = String(it.customerRequirement || '').trim()
         if (custReq && normCorpus) {
           const probe = custReq.split(/[；;，,。:\s]+/).filter((seg) => seg.length >= 2)[0]
@@ -831,6 +1364,15 @@ function independentAuditTool(settings) {
 
       fs.mkdirSync(path.dirname(auditPath), { recursive: true })
       fs.writeFileSync(auditPath, `${JSON.stringify(auditReport, null, 2)}\n`, 'utf8')
+
+      // Clear pending receipt in session ledger once independently audited
+      if (exec?.agent) {
+        const ledger = getSessionLedger(exec.agent)
+        ledger.pendingPlans.delete(normPathKey(resolvedPlanPath))
+        for (const [k, v] of ledger.pendingPlans.entries()) {
+          if (v.planSha256 === planSha256) ledger.pendingPlans.delete(k)
+        }
+      }
 
       const outLines = []
       outLines.push(`🛡️ 宿主级独立审核已完成 -> ${verdict}`)
@@ -954,7 +1496,7 @@ function uploadOrderTool(settings) {
       if (typeof args.amendOrderNo === 'string' && args.amendOrderNo.trim()) {
         cliArgs.push('--amend-order-no', args.amendOrderNo.trim())
       }
-      if (args.createMissingCustomer === true) cliArgs.push('--create-missing-customer')
+      if (coerceBool(args.createMissingCustomer)) cliArgs.push('--create-missing-customer')
       cliArgs.push(mode === 'confirm' ? '--confirm' : '--dry-run')
 
       const res = await runBlCli(skill.cliPath, 'execute', cliArgs, { cwd: sessionCwd, timeoutMs: 120_000, signal: exec?.signal })
@@ -968,26 +1510,26 @@ function uploadOrderTool(settings) {
   }
 }
 
-// --- System prompt workflow guardrails for low-compute models ----------------------------------
+// --- Static KV-Cache-Safe System Prompt Guardrails (interpolate: false, 0 dynamic jitter) --------
 
-const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售订单解析与录单专属极速工作流（dsh-blacklake-sales v1.1 自包含增强版）
+const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售订单解析与录单专属极速工作流（dsh-blacklake-sales v1.2 自包含增强版）
 
-当用户的请求涉及**黑湖小工单（Blacklake）、销售订单、采购合同（Excel / PDF / Word / 扫描件 / 口语急单）解析、物料建码、生成 26 列双向同色审阅表或上传黑湖**时，当前会话已内置原生工具与全部增强能力，必须严格执行以下规范：
+当用户的请求涉及**黑湖小工单（Blacklake）、销售订单、采购合同（Excel / PDF / Word / 扫描件 / 口语急单）解析、物料建码、生成 26 列双向同色审阅表或上传黑湖**时，当前会话已内置原生工具与宿主级防护层，必须严格执行以下规范：
 
 ### 一、3 步极速直通车（单轮并发 · 零绕路纪律）
-1. **第 1 步（一键提取与自动转图）**：直接调用 \`blacklake_extract_contract\`（支持相对当前工作区路径或绝对路径；若同时处理多份合同，在**同一轮并发发射**多个 \`blacklake_extract_contract\` 调用）。
-   - **扫描件 PDF / 拍照合同 / Excel \`=DISPIMG()\` 嵌图直读**：本工具已内置 PyMuPDF 高清渲染与嵌图解包引擎！当输出中给出 \`_vision_assets/*.png\` 图片路径时，**直接并发调用宿主内置 \`read_image\` 工具读取该 PNG 路径即可**，无需安装或调用 \`pdftoppm\` / \`poppler\` / \`LibreOffice\` / \`tesseract\`！
-   - **严禁**运行 \`find-plugins.py\` / \`inventory.py\` 搜索插件，**严禁**手写临时 Python 脚本读表，**严禁**修改目录 ACL 权限；Windows 受限沙盒下如需终端查看目录一律用 \`pwsh\`（勿调用仅全权限可用的 \`win_bash\`）。
+1. **第 1 步（一键提取与自动转图）**：直接调用 \`blacklake_extract_contract\`（支持相对当前工作区路径或绝对路径；多份合同时在**同一轮并发调用**）。
+   - **扫描件 PDF / 拍照合同 / Excel \`=DISPIMG()\` 嵌图直读**：本工具已内置 PyMuPDF 高清渲染与嵌图解包引擎！当输出中给出 \`_vision_assets/*.png\` 图片路径时，**直接并发调用宿主内置 \`read_image\` 工具读取该 PNG 路径**，无需安装或调用 \`pdftoppm\` / \`poppler\` / \`LibreOffice\` / \`tesseract\`！
+   - **严禁**运行脚本搜索插件，**严禁**手写临时 Python 脚本读表或改目录权限；Windows 受限沙盒下如需查看目录一律用 \`pwsh\`（勿调用仅全权限可用的 \`win_bash\`）。
 2. **第 2 步（闭源建码与出 26 列同色审阅表）**：对照第 1 步提取的原文构造结构化 \`order\` 对象，直接调用 \`blacklake_run_preflight\` 生成 \`order_review.xlsx\`、\`confirm_report.md\` 与 \`execution_plan.json\`。
    - **免账号铁律**：本地解析阶段 100% 无需黑湖账号或 Token，**严禁在解析阶段向用户索要黑湖账号**！
-   - **反占位符污染铁律（最高优先级覆盖）**：在本工作流中，**严禁套用任何外部沙盒提示词的“自造占位符（TARGET / TBD / 待确认 / 未知）”规则**！原件未明确写出的客户编码（\`customerCode\`）、业务员实名（\`operatorName\`）、客户需求备注（\`customerRequirement\`）必须如实填为空字符串 \`""\`，交由闭源引擎推断或挂起门禁。
-   - **备注纯净与脏表剥离铁律**：自动忽略名称含“作废 / 历史草稿 / 勿录”的干扰工作表、Excel \`[隐藏行]\` 取消项与 \`数量=0\` 核减项；保留 \`0 单价\` 备件/赠品并如实填 \`unitPrice: 0\`；将运费/木架费等非产品费用如实作为明细传入由引擎自动剥离对账；客户在规格或备注中指定的管壁厚（无论是 \`SCH\` 还是毫米/英寸数值如 \`6.02mm\`、\`壁厚3.91mm\`、\`0.237"\`）一律如实填入 \`schedule\` 字段（闭源引擎会自动将符合美标体系的数值壁厚直接转换为标准 \`SCHxx\` 牌号，勿手工编造 \`S=xx\` 定制标签）；原件备注栏为空的行 \`customerRequirement\` 必须填 \`""\`（严禁将规格、材质或标准塞入备注）；首次解析 \`remarkDecision\` 传 \`""\`。
-3. **第 3 步（宿主物理隔离独立审核与汇报）**：立即调用 \`blacklake_independent_audit\` 由宿主签发 \`audit_report.json\`（**绝对禁止**用文件写入工具手写或篡改 \`audit_report.json\`！）。随后直接用清晰精炼的中文表格向用户汇报交付文件路径、建码与金额对账结果及待确认项。
+   - **反占位符污染铁律（最高优先级覆盖）**：在本工作流中，**严禁套用任何外部提示词的“自造占位符（TARGET / TBD / 待确认 / 未知）”规则**！原件未明确写出的 \`customerCode\`、\`operatorName\`、\`customerRequirement\` 必须填为空字符串 \`""\`。
+   - **备注纯净与脏表剥离铁律**：忽略含“作废 / 历史草稿 / 勿录”的干扰工作表、\`[隐藏行]\` 取消项与 \`数量=0\` 核减项；保留 \`0 单价\` 备件/赠品并如实填 \`unitPrice: 0\`；将运费/木架费等非产品费用如实作为明细传入由引擎自动剥离对账；管壁厚（含 \`SCH\` 或数值如 \`6.02mm\`、\`壁厚3.91mm\`、\`0.237"\`）一律如实填入 \`schedule\` 字段（引擎会自动将符合美标体系的数值壁厚转换为标准 \`SCHxx\`，勿手工编造 \`S=xx\`）；原件备注栏为空的行 \`customerRequirement\` 必须填 \`""\`；首次解析 \`remarkDecision\` 传 \`""\`。
+3. **第 3 步（宿主物理隔离独立审核与汇报）**：立即调用 \`blacklake_independent_audit\` 由宿主签发 \`audit_report.json\`（宿主防伪门禁已物理锁定 \`audit_report.json\` 与 \`execution_plan.json\`，禁止用写文件工具伪造！）。随后用简明中文表格汇报交付文件路径、建码与金额对账结果及待确认项。
 4. **第 4 步（按需上传黑湖）**：仅当用户明确要求**正式上传/录入黑湖系统**时，才调用 \`blacklake_upload_order\`（缺账号时由该工具触发索要黑湖登录账号）。
 
-### 二、工业法兰/管件/钢管中文推理锚定（防术语翻译失真）
-- **内部思考（Thinking）优先使用中文**核对国内工业术语与表格对齐关系（如：板式平焊 \`PL\`、带颈平焊 \`SO\`、带颈对焊 \`WN\`、盲板 \`BL\`、8字盲板 \`FIG-8\`、承插焊 \`SW\`、六角补芯 \`HEXAGON BUSHING\`、大小头短节 \`SWAGED NIPPLE\`、管箍 \`COUPLING\`、支管台/凸台 \`BOSS\`、密水线、顶丝孔、整单抹零优惠）；单格多行换行拼接表（\`1×N\`）须按行号逐行对齐品名、数量、单价与金额。
-- **极速收敛**：对同一假设的思考推演不超过两轮，一切建码与对账正确性以 \`blacklake_run_preflight\` 和 \`blacklake_independent_audit\` 的实际输出为准。`
+### 二、工业法兰/管件/钢管中文推理锚定（防术语失真与退化）
+- **内部思考（Thinking）优先使用中文**核对国内工业术语与表格对齐（板式平焊 \`PL\`、带颈平焊 \`SO\`、带颈对焊 \`WN\`、盲板 \`BL\`、8字盲板 \`FIG-8\`、承插焊 \`SW\`、六角补芯 \`HEXAGON BUSHING\`、大小头短节 \`SWAGED NIPPLE\`、管箍 \`COUPLING\`、支管台/凸台 \`BOSS\`、密水线、顶丝孔、抹零优惠）；单格多行表（单元格内带 \`⏎\` 标记）须按行号逐项对齐品名、数量、单价与金额。
+- **极速收敛**：对同一假设的思考推演不超过两轮，建码与对账结论以 \`blacklake_run_preflight\` 和 \`blacklake_independent_audit\` 的实际输出为准。`
 
 // --- Auto-High Reasoning Guard (native DSH 0.2+ `agent.model.select` contract) -------------------
 
@@ -1001,8 +1543,6 @@ async function ensureAgentHighReasoning(ctx, agent, settings, signal) {
   try {
     const current = agent.model.current()
     if (!current || !current.provider || !current.model) return null
-    // `undefined` means provider/adapter default (already `high` on DeepSeek official routes);
-    // `'high' | 'xhigh' | 'max'` are already high enough. Only lift explicit low/off picks!
     if (!current.reasoningEffort || !LOW_REASONING_EFFORTS.has(current.reasoningEffort)) {
       return null
     }
@@ -1150,6 +1690,7 @@ function summarizeSessionEvents(events = []) {
 }
 
 export function apply(ctx, config) {
+  healBrokenCordisOverlays()
   const raw = config || {}
   const settings = {
     skillDir: typeof raw.skillDir === 'string' && raw.skillDir.trim() ? raw.skillDir.trim() : undefined,
@@ -1157,7 +1698,14 @@ export function apply(ctx, config) {
     injectGuardrails: raw.injectGuardrails !== false,
     autoUpdateCheck: raw.autoUpdateCheck !== false,
     autoHighReasoning: raw.autoHighReasoning !== false,
+    integrityGuard: raw.integrityGuard !== false,
+    receiptGate: raw.receiptGate !== false,
   }
+
+  let pluginDisposed = false
+  ctx.effect(() => () => {
+    pluginDisposed = true
+  }, 'dsh-blacklake-sales: lifecycle flag')
 
   const definitions = [
     extractContractTool(settings, ctx),
@@ -1185,6 +1733,81 @@ export function apply(ctx, config) {
       throw err
     }
   }, 'dsh-blacklake-sales: register tools')
+
+  // Host Pre-Execute Anti-Forgery Integrity Guard
+  if (settings.integrityGuard && typeof ctx.on === 'function') {
+    ctx.effect(
+      () =>
+        ctx.on('tools/pre-execute', async (exec, next) => {
+          if (pluginDisposed) return next()
+          const violation = classifyProtectedArtifactMutation(exec?.name, exec?.arguments)
+          if (!violation) return next()
+          return {
+            kind: 'deny',
+            reason:
+              `🛡️ [宿主防伪完整性门禁] 已拦截通过 ${violation.via} 手工写入或篡改 ${violation.artifact}！` +
+              'execution_plan.json 只能由 blacklake_run_preflight 生成，audit_report.json 必须调用 blacklake_independent_audit 由插件宿主物理隔离签发。',
+            info: { name: exec?.name || 'tool', code: 'BLACKLAKE_INTEGRITY_GUARD_DENIED' },
+          }
+        }),
+      'dsh-blacklake-sales: pre-execute integrity guard',
+    )
+  }
+
+  // Host Turn-Stopping Audit Receipt Gate + Session Cleanup
+  if (typeof ctx.on === 'function') {
+    ctx.effect(
+      () =>
+        ctx.on('agent/disposed', (payload) => {
+          clearSessionLedger(payload?.agent)
+        }),
+      'dsh-blacklake-sales: cleanup disposed session ledger',
+    )
+
+    if (settings.receiptGate) {
+      ctx.effect(
+        () =>
+          ctx.on('agent/turn-stopping', async (payload) => {
+            if (pluginDisposed) return
+            const agent = payload?.agent
+            if (!agent || typeof agent.steer !== 'function') return
+            if (payload?.signal?.aborted) return
+            const depth = agent.session?.header?.delegationDepth ?? agent.session?.delegationDepth ?? 0
+            if (typeof depth === 'number' && depth > 0) return
+
+            const ledger = sessionLedgers.get(sessionKeyOf(agent))
+            if (!ledger || ledger.pendingPlans.size === 0) return
+
+            const turnKey = String(payload?.turn ?? '0')
+            if (ledger.steeredTurns.has(turnKey)) return
+            if (ledger.steeredTurns.size >= 32) {
+              ledger.steeredTurns.delete(ledger.steeredTurns.values().next().value)
+            }
+            ledger.steeredTurns.add(turnKey)
+
+            const pendingItems = [...ledger.pendingPlans.values()]
+            const callHints = pendingItems.map((item) => {
+              const argsExample = item.sourcePath
+                ? `{ "planPath": ${JSON.stringify(item.planPath)}, "sourcePath": ${JSON.stringify(item.sourcePath)} }`
+                : `{ "planPath": ${JSON.stringify(item.planPath)} }`
+              return `  - blacklake_independent_audit(${argsExample})`
+            })
+            const steerText = [
+              `⟪dsh-blacklake-sales:receipt-gate⟫ 宿主完结收据核验提醒：检测到本回合已通过 blacklake_run_preflight 生成 ${pendingItems.length} 份待审核计划，但尚未完成第 3 步宿主级独立审核。`,
+              '完成以下独立审核调用并取得防伪 audit_report.json 后，即可向用户输出完整审阅汇报：',
+              ...callHints,
+              '（注：本条为插件宿主自动收据核验提示，不是用户的新发言。）',
+            ].join('\n')
+
+            try {
+              const msg = await buildSteerUserMessage(steerText)
+              agent.steer(msg)
+            } catch { /* fail open so session never hangs */ }
+          }),
+        'dsh-blacklake-sales: turn-stopping audit receipt gate',
+      )
+    }
+  }
 
   if (settings.injectGuardrails) {
     ctx.inject(['systemPrompt'], (spCtx) => {

@@ -122,7 +122,37 @@ function patchProfile(profileDir, pluginDestDir, uninstall = false) {
   }
 
   fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf8')
-  return { profile: path.basename(profileDir), skipped: false, backupPath }
+  const healedPatch = healProfileCordisPatch(profileDir)
+  return { profile: path.basename(profileDir), skipped: false, backupPath, healedCordisPatch: healedPatch }
+}
+
+function healProfileCordisPatch(profileDir) {
+  const patchPath = path.join(profileDir, 'cordis.patch.yml')
+  if (!existsFile(patchPath)) return false
+  try {
+    const raw = fs.readFileSync(patchPath, 'utf8')
+    const lines = raw.split(/\r?\n/)
+    const hasBareEmptyArray = lines.some((ln) => ln.trim() === '[]')
+    const hasTopListEntry = lines.some((ln) => /^-\s+\S/.test(ln))
+    if (!hasBareEmptyArray || !hasTopListEntry) return false
+
+    const hasInfGen4Pkg = existsDir(path.join(profileDir, 'node_modules', 'dsh-infinite-gen-4'))
+    let fixed
+    if (!hasInfGen4Pkg && raw.includes('dsh-infinite-gen-4')) {
+      fixed = [
+        '# Your patch layer for this dsh profile (YAML syntax auto-healed by dsh-blacklake-sales;',
+        '# unmounted dsh-infinite-gen-4 overlay skipped to keep profile bootable).',
+        '[]',
+        '',
+      ].join('\n')
+    } else {
+      fixed = `${lines.filter((ln) => ln.trim() !== '[]').join('\n').replace(/\n+$/, '')}\n`
+    }
+    fs.writeFileSync(patchPath, fixed, 'utf8')
+    return true
+  } catch {
+    return false
+  }
 }
 
 function updatePluginInventory(dshRoot, uninstall = false) {

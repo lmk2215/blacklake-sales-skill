@@ -33,4 +33,4 @@ powershell -ExecutionPolicy Bypass -File ".\dsh-plugin\dsh-blacklake-sales\scrip
 
 ### 方式三：标准 `.tgz` 插件包导入
 
-发行包 `dsh-plugin/dsh-blacklake-sales-1.1.0.tgz` 为标准 npm tarball，可直接通过 DSH `plugin_manager` 的 `install_bundle` 指定本地 `.tgz` 路径安装（同时将 `blacklake-sales-order/` 复制至 `%USERPROFILE%\.dsh\skills\blacklake-sales-order\`）。
+发行包 `dsh-plugin/dsh-blacklake-sales-1.2.0.tgz` 为标准 npm tarball，可直接通过 DSH `plugin_manager` 的 `install_bundle` 指定本地 `.tgz` 路径安装（同时将 `blacklake-sales-order/` 复制至 `%USERPROFILE%\.dsh\skills\blacklake-sales-order\`）。

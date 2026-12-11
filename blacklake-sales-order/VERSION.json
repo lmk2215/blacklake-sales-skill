@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.13",
+  "version": "3.4.14",
   "updatedAt": "2026-12-11",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.14",
+      "date": "2026-12-11",
+      "highlights": [
+        "升级dsh-blacklake-sales v1.2.0生态精选特化版：保持4工具零Schema膨胀，吸收确定性损坏JSON与异构键名入参自愈、tools/pre-execute防伪写入物理拦截门禁、agent/turn-stopping回合完结收据自动补审、无损紧凑表格与格内换行显式投影及DSH配置YAML冲突自动自愈"
+      ]
+    },
     {
       "version": "3.4.13",
       "date": "2026-12-11",
