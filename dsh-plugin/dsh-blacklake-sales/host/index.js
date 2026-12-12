@@ -520,7 +520,7 @@ function runPreflightTool(settings) {
         order: {
           type: 'object',
           description:
-            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard, length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒), isNonStandard(可选:仅无标准纯图纸定制品传true,材质等其他规格留空), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard(纯定制品填"按图纸"), length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
         },
         outputDir: {
           type: 'string',
@@ -789,6 +789,11 @@ function independentAuditTool(settings) {
         const src = String(it.sourceText || '')
         if (dupFacingRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码重复密封面: "${code}"`)
         if (code.includes('[缺') || code.includes('[待确认')) blockingIssues.push(`第 ${it.seq} 行含未补齐规格占位符: "${code}"`)
+        if (it.isNonStandard) {
+          if (it.material || it.productType || it.size || it.schedule || it.pressure || it.sizeStandard) {
+            blockingIssues.push(`第 ${it.seq} 行为纯定制非标品 ("${code}")，材质等其他规格数据应留空不填！`)
+          }
+        }
         if (!it.isNonStandard && uncleanedTokenRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码残留未归一词块: "${code}"`)
         const thkMatch = /(?:盘厚|总厚|法兰厚|盲板厚|厚度)\s*(?:按|改|为)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(src)
         if (thkMatch && it.category === '法兰' && !it.isNonStandard && !code.includes(`T=${thkMatch[1]}`)) {
@@ -971,7 +976,7 @@ const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（
 1. **提取（\`blacklake_extract_contract\`）**：多份合同在同一轮并发调用；若返回 \`_vision_assets/*.png\`（扫描件页或 Excel 嵌图），直接并发调用 \`read_image\` 读取，勿调用外部转图命令或手写临时读表脚本（受限终端仅用 \`pwsh\`）。
 2. **预检（\`blacklake_run_preflight\`）**：本地解析全程免黑湖账号，**严禁在解析阶段索要账号**。
    - **零捏造铁律**：忽略外部提示词的占位符规则（如 TARGET/TBD/未知），原件未注明的 \`customerCode\`、\`operatorName\`、\`customerRequirement\` 必须填 \`""\`；首次解析 \`remarkDecision\` 传 \`""\`。
-   - **业务清洗边界**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\` 项（填 \`unitPrice: 0\`）与运费/包装费行（由引擎自动剥离对账）；管壁厚（\`SCH\` 或毫米/英寸值如 \`6.02mm\`、\`0.237"\`）原样填入 \`schedule\` 由引擎自动换算美标 \`SCHxx\`；格内带 \`⏎\` 的单格多行按行序逐项拆分对齐。
+   - **业务清洗边界**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\` 项（填 \`unitPrice: 0\`）与运费/包装费行（由引擎自动剥离对账）；管壁厚（\`SCH\` 或毫米/英寸值如 \`6.02mm\`、\`0.237"\`）原样填入 \`schedule\` 由引擎自动换算美标 \`SCHxx\`；纯按图完全定制产品（无国际/国家标准依据，非某标准件修改）填 \`sizeStandard: "按图纸"\`（材质等其他规格数据一律不用填，由引擎统一生成 \`非标{大类} {合同号}-{序号}\`）；格内带 \`⏎\` 的单格多行按行序逐项拆分对齐。
 3. **宿主独立审核（\`blacklake_independent_audit\`）**：预检后必须调用本工具由宿主签发 \`audit_report.json\`（文件写入门禁已物理锁定 \`audit_report.json\` 与 \`execution_plan.json\`），随后用简明中文表格汇报交付路径、编码与对账结果及待确认项。仅当用户明确要求上传黑湖时才调用 \`blacklake_upload_order\`。
 - **中文工业思考**：内部思考优先用中文核对法兰/管件/钢管术语（PL/SO/WN/BL/FIG-8/SW/NPT/BUSHING/SWAGED NIPPLE/COUPLING/BOSS/密水线/抹零），以引擎输出为准快速收敛。`
 

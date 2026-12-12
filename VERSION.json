@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.21",
+  "version": "3.4.22",
   "updatedAt": "2026-12-12",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.22",
+      "date": "2026-12-12",
+      "highlights": [
+        "纯按图完全定制品(非标准产品修改)统一命名为「非标{大类} {合同号}-{序号}」，材质等其他规格数据一律免填且不触发6模块缺词条"
+      ]
+    },
     {
       "version": "3.4.21",
       "date": "2026-12-12",
