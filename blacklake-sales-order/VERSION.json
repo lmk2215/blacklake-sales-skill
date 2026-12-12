@@ -1,7 +1,7 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.20",
-  "updatedAt": "2026-12-11",
+  "version": "3.4.21",
+  "updatedAt": "2026-12-12",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
   "repoName": "blacklake-sales-skill",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.21",
+      "date": "2026-12-12",
+      "highlights": [
+        "支持NPS前缀与Unicode分数口径(如NPS ½/¾/2)自动换算DN，以及非标习惯壁厚(如160S/SCH160S->SCH160)自动纠偏"
+      ]
+    },
     {
       "version": "3.4.20",
       "date": "2026-12-11",
