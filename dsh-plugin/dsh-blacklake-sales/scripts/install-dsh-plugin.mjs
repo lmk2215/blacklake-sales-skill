@@ -25,7 +25,9 @@ const optValue = (flag) => {
 
 const UNINSTALL = hasFlag('--uninstall')
 const RESTART_DESKTOP = hasFlag('--restart-desktop')
+const VERIFY_ONLY = hasFlag('--verify-only')
 const EXPLICIT_SKILL_SRC = optValue('--skill-src')
+const TARGET_PROFILES = ['desktop', 'web', 'acp']
 
 function homeDir() {
   return process.env.USERPROFILE || process.env.HOME || os.homedir()
@@ -246,6 +248,39 @@ async function restartDesktopIfRequested() {
   return { restarted: true, oldPid: info.pid, newPid, exePath: info.exePath }
 }
 
+function verifyInstallation(dshRoot, pluginDestDir) {
+  const requiredFiles = [
+    path.join(pluginDestDir, 'package.json'),
+    path.join(pluginDestDir, 'host', 'index.js'),
+    path.join(pluginDestDir, 'cordis.patch.yml'),
+  ]
+  const missingFiles = requiredFiles.filter((f) => !existsFile(f))
+  let pluginVersion = ''
+  try {
+    pluginVersion = JSON.parse(fs.readFileSync(path.join(pluginDestDir, 'package.json'), 'utf8')).version || ''
+  } catch { /* ignore */ }
+
+  const profilesRoot = path.join(dshRoot, 'profiles')
+  const profileChecks = []
+  for (const prof of TARGET_PROFILES) {
+    const pDir = path.join(profilesRoot, prof)
+    const pkgPath = path.join(pDir, 'package.json')
+    if (!existsFile(pkgPath)) continue
+    let hasDep = false
+    let hasBundle = false
+    try {
+      const pj = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+      hasDep = Boolean(pj.dependencies && pj.dependencies[PLUGIN_NAME])
+      hasBundle = Array.isArray(pj?.dsh?.profile?.bundles) && pj.dsh.profile.bundles.includes(PLUGIN_NAME)
+    } catch { /* ignore */ }
+    const hasLinkEntry = existsFile(path.join(pDir, 'node_modules', PLUGIN_NAME, 'host', 'index.js'))
+    profileChecks.push({ profile: prof, ok: hasDep && hasBundle && hasLinkEntry, hasDep, hasBundle, hasLinkEntry })
+  }
+
+  const allOk = missingFiles.length === 0 && profileChecks.length > 0 && profileChecks.every((p) => p.ok)
+  return { ok: allOk, pluginVersion, pluginDir: pluginDestDir, missingFiles, profiles: profileChecks }
+}
+
 async function main() {
   const dshRoot = path.join(homeDir(), '.dsh')
   const pluginsRoot = path.join(dshRoot, 'plugins')
@@ -259,9 +294,15 @@ async function main() {
     process.exit(1)
   }
 
+  if (VERIFY_ONLY) {
+    const report = verifyInstallation(dshRoot, pluginDestDir)
+    console.log(JSON.stringify(report, null, 2))
+    process.exit(report.ok ? 0 : 2)
+  }
+
   const results = []
   if (UNINSTALL) {
-    for (const prof of ['desktop', 'acp']) {
+    for (const prof of TARGET_PROFILES) {
       const pDir = path.join(profilesRoot, prof)
       if (existsDir(pDir)) results.push(patchProfile(pDir, pluginDestDir, true))
     }
@@ -286,8 +327,8 @@ async function main() {
     copyDirRecursive(PLUGIN_SRC_DIR, pluginDestDir)
   }
 
-  // 3. Mount into desktop & acp profiles
-  for (const prof of ['desktop', 'acp']) {
+  // 3. Mount into all existing DSH profiles (`desktop`, `web`, `acp`)
+  for (const prof of TARGET_PROFILES) {
     const pDir = path.join(profilesRoot, prof)
     if (existsDir(pDir)) {
       results.push(patchProfile(pDir, pluginDestDir, false))
@@ -297,19 +338,24 @@ async function main() {
   // 4. Register in plugin-inventory.md if present
   const invUpdated = updatePluginInventory(dshRoot, false)
 
-  // 5. Optional desktop client restart
+  // 5. Verify final health
+  const verification = verifyInstallation(dshRoot, pluginDestDir)
+
+  // 6. Optional desktop client restart
   const restartInfo = await restartDesktopIfRequested()
 
   console.log(
     JSON.stringify(
       {
-        ok: true,
+        ok: verification.ok,
         action: 'install',
+        pluginVersion: verification.pluginVersion,
         pluginDir: pluginDestDir,
         skillDir: skillDestDir,
         skillSyncedFrom,
         inventoryUpdated: invUpdated,
         profiles: results,
+        verification,
         restart: restartInfo,
       },
       null,

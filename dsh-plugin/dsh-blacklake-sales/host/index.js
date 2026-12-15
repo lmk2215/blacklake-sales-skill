@@ -1,15 +1,14 @@
-// dsh-blacklake-sales v1.2.1 — Lean host plugin for DeepSeek Harness (desktop & acp profiles).
+// dsh-blacklake-sales v1.3.0 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
-// Design principles (high marginal utility, zero bloat):
+// Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
-//      and SKU/BOM planning directly to the closed-source `bl_cli.exe` binary without duplicating
-//      table-rendering or directory-scanning logic in JS.
-//   2. Strictly 4 native tools with pure `type: 'object'` schemas so upstream structured decoding
-//      never degrades into double-escaped JSON strings.
-//   3. GC-automatic `WeakMap` session receipt ledger (zero manual LRU cap, zero cross-session bleed)
-//      powering a 0-cost `agent/turn-stopping` audit receipt check.
-//   4. Pre-execute anti-forgery guard on `audit_report.json` & `execution_plan.json` + native
-//      `agent.model.select` low-reasoning auto-lift + 100% static KV-cache-safe prompt guardrails.
+//      and SKU/BOM planning directly to the closed-source `bl_cli.exe` binary.
+//   2. 2-Step Fast Pipeline (`extract` -> `preflight + autoAudit`): eliminates extra LLM round-trips
+//      and stops high-intelligence models from looping on `AUDIT_FAIL` pending-sales-decision gates.
+//   3. Adaptive Reasoning Control for DSH 0.3.0 (`off/low/high/max`): prevents DeepSeek-V4-Pro
+//      40k-char overthinking on deterministic workflows by tuning `high/max -> low`, while gently
+//      lifting `off/minimal -> low` without forcing Flash `low -> high`.
+//   4. Deterministic 4-section output contract + DSH 0.3.0 `present` deliverable card integration.
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -473,7 +472,7 @@ function extractContractTool(settings, ctxRef) {
       const renderDir = path.join(outDir, '_vision_assets')
 
       const updateNotice = await maybeCheckCloudUpdate(skill.cliPath, settings, exec?.signal)
-      const liftedReasoning = await ensureAgentHighReasoning(ctxRef, exec?.agent, settings, exec?.signal)
+      const reasoningShift = await adaptReasoningEffortForDsh030(ctxRef, exec?.agent, settings, exec?.signal)
       const res = await runBlCli(
         skill.cliPath,
         'intake',
@@ -494,8 +493,16 @@ function extractContractTool(settings, ctxRef) {
 
       const parts = []
       if (updateNotice) parts.push(`🔄 [云端自动热更新通知 — 请在回复开头告知用户]\n${updateNotice}\n`)
-      if (liftedReasoning) parts.push(`🧠 [思考强度护航] 已自动将低推理档位 (${liftedReasoning.from}) 抬升至 high。\n`)
+      if (reasoningShift) {
+        parts.push(`⚡ [DSH 0.3.0 思考档位自适应] 模型 ${reasoningShift.model} 已从 ${reasoningShift.from} 调优至 ${reasoningShift.to}（${reasoningShift.reason}）。\n`)
+      }
       parts.push(String(res.stdout || '').trim())
+      parts.push(
+        '\n👉 [下一步极速指引] 直接构造结构化 order 并调用 blacklake_run_preflight（内部会自动落盘 order_input.json 并默认同步完成宿主独立审核）：\n' +
+        '  - 严禁手工 write order_input.json，严禁用 glob/read 搜索工作区历史输出，严禁调用 todo_write；\n' +
+        '  - 运费/包装费/检测费保留为普通 item（category="其他" 或原品名）由引擎自动剥离对账；纯按图完全定制品仅填 category/qty/unitPrice 与 sizeStandard="按图纸"，材质等其他规格留空；\n' +
+        '  - 若上方返回了 `_vision_assets/*.png`，请先并发调用 read_image 识图再构造 order。',
+      )
       return {
         ok: true,
         manifestPath,
@@ -507,20 +514,250 @@ function extractContractTool(settings, ctxRef) {
   }
 }
 
-// --- Tool 2: blacklake_run_preflight -------------------------------------------------------------
+// --- Shared Deterministic Host Audit Engine (used by both preflight autoAudit & audit tool) ------
+
+const POLICY_DECISION_CODES = new Set([
+  'REMARK_DECISION_REQUIRED',
+  'LOW_PRESSURE_FITTING_ORIGIN_REQUIRED',
+  'ZERO_PRICE_CONFIRM_REQUIRED',
+  'ABNORMAL_PRICE_CONFIRM_REQUIRED',
+])
+
+const EXPLICIT_DISCOUNT_HINT_RE = /抹零|优惠|折让|减免|扣减|折扣|实收|协商价|rounded\s*down|discount/i
+
+async function runHostIndependentAudit({
+  settings,
+  exec,
+  sessionCwd,
+  resolvedPlanPath,
+  sourcePathArg = '',
+  auditOutPathArg = '',
+}) {
+  if (!existsFile(resolvedPlanPath)) {
+    return { ok: false, rendered: `未找到 execution_plan.json: ${resolvedPlanPath}` }
+  }
+  const planBytes = fs.readFileSync(resolvedPlanPath)
+  const planSha256 = createHash('sha256').update(planBytes).digest('hex')
+  const plan = JSON.parse(planBytes.toString('utf8'))
+  const planDir = path.dirname(resolvedPlanPath)
+  const auditPath = auditOutPathArg
+    ? resolveAgainstSession(exec, auditOutPathArg)
+    : path.join(planDir, 'audit_report.json')
+
+  const receipt = receiptStateOf(exec?.agent)
+  let manifest = null
+  const cachedManifestPath = path.join(planDir, 'intake_manifest.json')
+  if (existsFile(cachedManifestPath)) {
+    try { manifest = JSON.parse(fs.readFileSync(cachedManifestPath, 'utf8')) } catch { /* ignore */ }
+  }
+  if (!manifest) {
+    const effectiveSource =
+      typeof sourcePathArg === 'string' && sourcePathArg.trim()
+        ? sourcePathArg.trim()
+        : (receipt?.lastSourcePath || '')
+    if (effectiveSource) {
+      const srcAbs = resolveAgainstSession(exec, effectiveSource)
+      const skill = resolveSkillInstall(settings)
+      if (skill.ok && (existsFile(srcAbs) || existsDir(srcAbs))) {
+        const tmpManifest = path.join(planDir, '.audit_source_manifest.json')
+        const intakeRes = await runBlCli(
+          skill.cliPath,
+          'intake',
+          ['--path', srcAbs, '--dump-content', '--out', tmpManifest],
+          { cwd: sessionCwd, timeoutMs: 45_000, signal: exec?.signal },
+        )
+        if (intakeRes.code === 0 && existsFile(tmpManifest)) {
+          manifest = JSON.parse(fs.readFileSync(tmpManifest, 'utf8'))
+          try { fs.rmSync(tmpManifest, { force: true }) } catch { /* ignore */ }
+        }
+      }
+    }
+  }
+
+  const { rawText, hasScannedOrImage, hasDispimg, isAmendment, formulaErrors } = manifest
+    ? collectRawCorpusFromManifest(manifest)
+    : { rawText: '', hasScannedOrImage: false, hasDispimg: false, isAmendment: false, formulaErrors: [] }
+  const normCorpus = rawText.replace(/\s+/g, '').toUpperCase()
+
+  const blockingIssues = []
+  const pendingSalesDecisions = []
+  const auditWarnings = []
+
+  const meta = plan.orderMeta || {}
+  const items = Array.isArray(plan.reviewedItems) ? plan.reviewedItems : []
+  const planBlockerCodes = Array.isArray(plan.blockingErrorCodes) ? plan.blockingErrorCodes : []
+  const planBlockers = Array.isArray(plan.blockingErrors) ? plan.blockingErrors : []
+
+  if (formulaErrors.length > 0) {
+    blockingIssues.push(`原件 Excel 检出 ${formulaErrors.length} 处公式错误 (${formulaErrors.slice(0, 5).join(', ')})，请核实缺失数值！`)
+  }
+  if (hasDispimg) {
+    const msg = '[EXCEL_DISPIMG_HUMAN_VERIFY_REQUIRED] 原件含 WPS 嵌图 =DISPIMG()，须人工核对嵌图并确认是否按一图一码建单！'
+    auditWarnings.push(msg)
+    pendingSalesDecisions.push(msg)
+  }
+  if (isAmendment) {
+    auditWarnings.push('原件命中「变更/核减/增补/REV」特征：正式推单时须使用 amendOrderNo 原地更新原订单！')
+  }
+  if (hasScannedOrImage) {
+    const msg = '[SCANNED_DOC_HUMAN_VERIFY_REQUIRED] 原件含无原生文本层的扫描件/图片，上传前须业务员对照原图逐行核对规格、数量与单价！'
+    auditWarnings.push(msg)
+    pendingSalesDecisions.push(msg)
+  }
+  if (items.length === 0) blockingIssues.push('有效产品明细行数为 0，禁止空单放行。')
+
+  const prodTotal = Number(meta.totalAmount || 0)
+  const feeTotal = Number(meta.excludedFeeTotal || 0)
+  const combinedTotal = Math.round((prodTotal + feeTotal) * 100) / 100
+  if (meta.declaredTotalAmount !== null && meta.declaredTotalAmount !== undefined && meta.declaredTotalAmount !== '') {
+    const declared = Number(meta.declaredTotalAmount)
+    if (Number.isFinite(declared) && declared > 0 && Math.abs(combinedTotal - declared) > 0.05) {
+      const hasDiscountExplain =
+        EXPLICIT_DISCOUNT_HINT_RE.test(rawText) ||
+        EXPLICIT_DISCOUNT_HINT_RE.test(String(meta.customerRequirement || ''))
+      if (planBlockerCodes.includes('ABNORMAL_PRICE_CONFIRM_REQUIRED') && hasDiscountExplain) {
+        // Already tracked cleanly under ABNORMAL_PRICE_CONFIRM_REQUIRED pending sales decision; avoid double-reporting as data corruption!
+      } else {
+        blockingIssues.push(`金额对账不平：产品(¥${prodTotal.toFixed(2)}) + 剥离费用(¥${feeTotal.toFixed(2)}) = ¥${combinedTotal.toFixed(2)} != 原单总额 ¥${declared.toFixed(2)}！`)
+      }
+    }
+  }
+
+  const dupFacingRe = /\b(LWN|WN|SO|BL|PL|SW|TH|LJ)(RF|FF|RTJ|MFM|TG)\2\b/i
+  const uncleanedTokenRe = /(?:\d+\s*[寸分]|壁厚\s*\d|[()（）]|\bType\s*\d|\bForm\s*[A-F][12]?\b|WELD\s+NECK\s+FLANGE|SPECTACLE\s+BLIND|SLIP[\s-]*ON\s+FLANGE)/i
+  for (const it of items) {
+    const code = String(it.finishedCode || '')
+    const src = String(it.sourceText || '')
+    if (dupFacingRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码重复密封面: "${code}"`)
+    if (code.includes('[缺') || code.includes('[待确认')) blockingIssues.push(`第 ${it.seq} 行含未补齐规格占位符: "${code}"`)
+    if (it.isNonStandard) {
+      if (it.material || it.productType || it.size || it.schedule || it.pressure || it.sizeStandard) {
+        blockingIssues.push(`第 ${it.seq} 行为纯定制非标品 ("${code}")，材质等其他规格数据应留空不填！`)
+      }
+    }
+    if (!it.isNonStandard && uncleanedTokenRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码残留未归一词块: "${code}"`)
+    const thkMatch = /(?:盘厚|总厚|法兰厚|盲板厚|厚度)\s*(?:按|改|为)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(src)
+    if (thkMatch && it.category === '法兰' && !it.isNonStandard && !code.includes(`T=${thkMatch[1]}`)) {
+      blockingIssues.push(`第 ${it.seq} 行原文含定制盘厚 ${thkMatch[1]}mm，成品编码未体现 T=${thkMatch[1]}！`)
+    }
+    if (/\bENF\b/i.test(code) || /去环槽/.test(src)) {
+      auditWarnings.push(`第 ${it.seq} 行含 ENF（RTJ去环槽）：底层按厚法兰 RTJ-MT 毛坯备料，下发车间前请确认去环槽加工说明。`)
+    }
+    const custReq = String(it.customerRequirement || '').trim()
+    if (custReq && normCorpus) {
+      const probe = custReq.split(/[；;，,。:\s]+/).filter((seg) => seg.length >= 2)[0]
+      if (probe && !normCorpus.includes(probe.toUpperCase()) && !src.toUpperCase().includes(probe.toUpperCase())) {
+        auditWarnings.push(`第 ${it.seq} 行客户需求备注 "${custReq}" 未在原件文本中直接检出原词，请核实是否属实。`)
+      }
+    }
+  }
+
+  for (let i = 0; i < planBlockers.length; i += 1) {
+    const bMsg = planBlockers[i]
+    const bCode = planBlockerCodes[i] || ''
+    if (POLICY_DECISION_CODES.has(bCode)) pendingSalesDecisions.push(`[${bCode}] ${bMsg}`)
+    else if (!blockingIssues.includes(bMsg)) blockingIssues.push(bMsg)
+  }
+  for (const code of planBlockerCodes) {
+    if (!POLICY_DECISION_CODES.has(code) && blockingIssues.length === 0) {
+      blockingIssues.push(`引擎门禁未放行: ${code}`)
+    }
+  }
+
+  const allUploadBlockers = [...blockingIssues, ...pendingSalesDecisions]
+  const verdict = allUploadBlockers.length === 0 ? 'AUDIT_PASS' : 'AUDIT_FAIL'
+  const auditStage =
+    allUploadBlockers.length === 0
+      ? 'UPLOAD_READY'
+      : blockingIssues.length === 0
+        ? 'LOCAL_REVIEW_READY_PENDING_SALES'
+        : 'SPEC_OR_DATA_BLOCKED'
+
+  const auditReport = {
+    verdict,
+    auditStage,
+    auditor: 'dsh-blacklake-independent-auditor',
+    producer: 'dsh-blacklake-parser',
+    planSha256,
+    checkedAt: new Date().toISOString(),
+    preflightMode: meta.preflightMode || 'OFFLINE_LOCAL',
+    localReviewReady: blockingIssues.length === 0,
+    blockingIssues: allUploadBlockers,
+    specOrPriceBlockers: blockingIssues,
+    pendingSalesDecisions,
+    warnings: auditWarnings,
+    summary: {
+      contractNo: meta.contractNo,
+      itemCount: items.length,
+      productAmount: prodTotal,
+      excludedFeeAmount: feeTotal,
+      combinedAmount: combinedTotal,
+    },
+  }
+
+  fs.mkdirSync(path.dirname(auditPath), { recursive: true })
+  fs.writeFileSync(auditPath, `${JSON.stringify(auditReport, null, 2)}\n`, 'utf8')
+
+  if (receipt) {
+    receipt.pendingPlans.delete(normPathKey(resolvedPlanPath))
+    for (const [k, v] of receipt.pendingPlans.entries()) {
+      if (v.planSha256 === planSha256) receipt.pendingPlans.delete(k)
+    }
+  }
+
+  const statusLine =
+    auditStage === 'UPLOAD_READY'
+      ? '✅ AUDIT_PASS（数据零错漏且全部上传门禁已确认，可直接进入上传阶段）'
+      : auditStage === 'LOCAL_REVIEW_READY_PENDING_SALES'
+        ? `✅ 本地审阅就绪（0 处规格/编码/金额解析错漏；因含 ${pendingSalesDecisions.length} 项待销售拍板门禁，上传闸门暂锁为 AUDIT_FAIL——属首次本地解析正常状态，切勿重跑或自疑，直接呈交销售拍板即可！）`
+        : `⛔ 存在 ${blockingIssues.length} 项规格/数据解析硬阻断（verdict=AUDIT_FAIL）`
+
+  const outLines = [
+    `🛡️ 宿主独立审核完成 -> ${statusLine}`,
+    `- 审核报告: ${auditPath}`,
+    `- 完整指纹 (planSha256): ${planSha256}`,
+  ]
+  if (blockingIssues.length > 0) {
+    outLines.push(`\n[规格/数据硬阻断 (${blockingIssues.length} 项)]`)
+    for (const x of blockingIssues) outLines.push(`  - ${x}`)
+  }
+  if (pendingSalesDecisions.length > 0) {
+    outLines.push(`\n[待销售拍板事项 (${pendingSalesDecisions.length} 项)]`)
+    for (const x of pendingSalesDecisions) outLines.push(`  - ${x}`)
+  }
+  if (auditWarnings.length > 0) {
+    outLines.push(`\n[审核提醒 (${auditWarnings.length} 项)]`)
+    for (const x of auditWarnings) outLines.push(`  - ${x}`)
+  }
+
+  return {
+    ok: true,
+    verdict,
+    auditStage,
+    localReviewReady: blockingIssues.length === 0,
+    auditPath,
+    planSha256,
+    specOrPriceBlockers: blockingIssues,
+    pendingSalesDecisions,
+    warnings: auditWarnings,
+    rendered: outLines.join('\n'),
+  }
+}
+
+// --- Tool 2: blacklake_run_preflight (2-Step Fast Mode: auto-runs host independent audit!) -------
 
 function runPreflightTool(settings) {
   return {
     name: 'blacklake_run_preflight',
     description:
-      '【录单第2步·免账号建码出表】传入结构化 order 对象，运行闭源引擎生成 26 列双向同色 order_review.xlsx、confirm_report.md 与 execution_plan.json（离线解析免黑湖账号）。',
+      '【录单第2步·一步建码出表+宿主独立审核】传入结构化 order 对象，运行闭源引擎生成 26 列双向同色 order_review.xlsx、confirm_report.md、execution_plan.json，并默认在同一调用内自动完成宿主独立审核签发 audit_report.json（离线解析免黑湖账号）。',
     parameters: {
       type: 'object',
       properties: {
         order: {
           type: 'object',
           description:
-            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒), isNonStandard(可选:仅无标准纯图纸定制品传true,材质等其他规格留空), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard(纯定制品填"按图纸"), length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+            '结构化订单：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒|其他), isNonStandard(可选:仅无标准纯图纸定制品传true,材质等其他规格留空), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard(纯定制品填"按图纸"), length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
         },
         outputDir: {
           type: 'string',
@@ -545,6 +782,10 @@ function runPreflightTool(settings) {
         requireOnline: {
           type: 'boolean',
           description: '正式上传前联网现网查重时传 true；本地解析保持 false。',
+        },
+        autoAudit: {
+          type: 'boolean',
+          description: '默认 true：预检完成后自动在同一调用内执行宿主独立审核并签发 audit_report.json，无需再多跑一轮。',
         },
         tokenFile: {
           type: 'string',
@@ -605,12 +846,12 @@ function runPreflightTool(settings) {
       const meta = plan.orderMeta || {}
 
       const receipt = receiptStateOf(exec?.agent)
+      let inferredSource = receipt?.lastSourcePath || ''
+      const cachedIntake = path.join(outDir, 'intake_manifest.json')
+      if (!inferredSource && existsFile(cachedIntake)) {
+        try { inferredSource = JSON.parse(fs.readFileSync(cachedIntake, 'utf8'))?.entries?.[0]?.path || '' } catch { /* ignore */ }
+      }
       if (receipt) {
-        let inferredSource = receipt.lastSourcePath || ''
-        const cachedIntake = path.join(outDir, 'intake_manifest.json')
-        if (!inferredSource && existsFile(cachedIntake)) {
-          try { inferredSource = JSON.parse(fs.readFileSync(cachedIntake, 'utf8'))?.entries?.[0]?.path || '' } catch { /* ignore */ }
-        }
         receipt.pendingPlans.set(normPathKey(planPath), { planPath, planSha256, sourcePath: inferredSource })
       }
 
@@ -620,28 +861,53 @@ function runPreflightTool(settings) {
       const blockerCodes = Array.isArray(plan.blockingErrorCodes) ? plan.blockingErrorCodes : []
       const warnings = Array.isArray(plan.warnings) ? plan.warnings : []
 
+      const doAutoAudit = args.autoAudit !== false
+      const auditRes = doAutoAudit
+        ? await runHostIndependentAudit({
+            settings,
+            exec,
+            sessionCwd,
+            resolvedPlanPath: planPath,
+            sourcePathArg: inferredSource,
+          })
+        : null
+
       const lines = [
-        `✅ 预检完成 (${meta.preflightMode || 'OFFLINE_LOCAL'}) | 合同号: ${meta.contractNo || '(未填)'}${meta.rawContractNo && meta.rawContractNo !== meta.contractNo ? ` (原号: ${meta.rawContractNo})` : ''} | 客户: ${meta.customerName || '(待确认)'}`,
-        `- 金额对账: 纯产品 ¥${Number(meta.totalAmount || 0).toFixed(2)} + 剥离费用 ¥${Number(meta.excludedFeeTotal || 0).toFixed(2)} (${fees.length}项) | 声明总额: ${meta.declaredTotalAmount ?? '未声明'}`,
-        `- 产出: 审阅表=${reviewExcelPath} | 报告=${reportPath} | 计划=${planPath}`,
-        `\n--- 明细建码 (${items.length} 行) ---`,
+        `✅ 预检完成 (${meta.preflightMode || 'OFFLINE_LOCAL'}) | 合同号: ${meta.contractNo || '(未填)'}${meta.rawContractNo && meta.rawContractNo !== meta.contractNo ? ` (原号: ${meta.rawContractNo})` : ''} | 客户: ${meta.customerName || '(待确认)'} | 下单: ${(meta.orderTime || '').slice(0, 10) || '未注'} | 交期: ${(meta.arrivalPlanTime || '').slice(0, 10) || '未注'}`,
+        `- 金额对账: 纯产品 ¥${Number(meta.totalAmount || 0).toFixed(2)} (${items.length}项) + 剥离费用 ¥${Number(meta.excludedFeeTotal || 0).toFixed(2)} (${fees.length}项${fees.length ? ': ' + fees.map((f) => `${f.name || f.sourceText} ¥${f.amount}`).join('、') : ''}) = 小计 ¥${(Number(meta.totalAmount || 0) + Number(meta.excludedFeeTotal || 0)).toFixed(2)} | 声明总额: ${meta.declaredTotalAmount ?? '未声明'}`,
+        `- 完整交付文件路径（请直接以 Markdown 链接呈现，勿再额外 read 文件）：`,
+        `  * 26列双向同色审阅表: ${reviewExcelPath}`,
+        `  * 建码确认报告: ${reportPath}`,
+        `  * 执行计划: ${planPath}`,
+        ...(auditRes?.auditPath ? [`  * 宿主独立审核报告: ${auditRes.auditPath}`] : []),
+        `- 计划完整指纹 (planSha256): ${planSha256}`,
+        `\n--- 明细建码与毛坯精确对照 (${items.length} 行，汇报时请逐字保留 L1 与 L2 编码) ---`,
       ]
       for (const it of items) {
         lines.push(
-          `  [${it.seq}] ${it.finishedCode} | 毛坯: ${it.blankCode || '(外购)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${Number(it.lineAmount ?? it.amount ?? 0).toFixed(2)}` +
+          `  [${it.seq}] L1成品: ${it.finishedCode} | L2毛坯: ${it.blankCode || '(外购无毛坯)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${Number(it.lineAmount ?? it.amount ?? 0).toFixed(2)}` +
             (it.specialProcessRequirement ? ` | 特殊工艺: ${it.specialProcessRequirement}` : '') +
             (it.customerRequirement ? ` | 备注: ${it.customerRequirement}` : ''),
         )
       }
-      if (blockers.length > 0) {
-        lines.push(`\n--- 待确认/阻断项 (${blockers.length} 项: ${blockerCodes.join(', ')}) ---`)
-        for (const b of blockers) lines.push(`  - ${b}`)
+      if (auditRes) {
+        lines.push(`\n${auditRes.rendered}`)
+      } else {
+        if (blockers.length > 0) {
+          lines.push(`\n--- 待确认/阻断项 (${blockers.length} 项: ${blockerCodes.join(', ')}) ---`)
+          for (const b of blockers) lines.push(`  - ${b}`)
+        }
+        if (warnings.length > 0) {
+          lines.push(`\n--- 提醒 (${warnings.length} 项) ---`)
+          for (const w of warnings) lines.push(`  - ${w}`)
+        }
+        lines.push(`\n👉 下一步：调用 blacklake_independent_audit({ planPath: ${JSON.stringify(planPath)} }) 签发宿主独立审核报告。`)
       }
-      if (warnings.length > 0) {
-        lines.push(`\n--- 提醒 (${warnings.length} 项) ---`)
-        for (const w of warnings) lines.push(`  - ${w}`)
+      if (auditRes) {
+        lines.push(
+          '\n👉 [收尾指引] 全部数据与审核指纹已在上方完整返回，切勿再调用 read/todo_write；如有 present 工具请先发布 order_review.xlsx 与 confirm_report.md，随后直接按标准 4 段中文格式输出最终汇报。',
+        )
       }
-      lines.push(`\n👉 下一步：调用 blacklake_independent_audit({ planPath: ${JSON.stringify(planPath)} }) 签发宿主独立审核报告。`)
 
       return {
         ok: true,
@@ -650,6 +916,9 @@ function runPreflightTool(settings) {
         planSha256,
         reportPath,
         reviewExcelPath,
+        auditPath: auditRes?.auditPath || null,
+        auditVerdict: auditRes?.verdict || null,
+        auditStage: auditRes?.auditStage || null,
         preflightMode: meta.preflightMode,
         blockingErrorCodes: blockerCodes,
         itemCount: items.length,
@@ -663,18 +932,11 @@ function runPreflightTool(settings) {
 
 // --- Tool 3: blacklake_independent_audit ---------------------------------------------------------
 
-const POLICY_DECISION_CODES = new Set([
-  'REMARK_DECISION_REQUIRED',
-  'LOW_PRESSURE_FITTING_ORIGIN_REQUIRED',
-  'ZERO_PRICE_CONFIRM_REQUIRED',
-  'ABNORMAL_PRICE_CONFIRM_REQUIRED',
-])
-
 function independentAuditTool(settings) {
   return {
     name: 'blacklake_independent_audit',
     description:
-      '【录单第3步·宿主隔离独立审核】由插件宿主独立核验原件与 execution_plan.json（SHA-256 指纹、金额闭合、错码与备注出处）并签发防伪 audit_report.json。',
+      '【录单独立复审】单独核验外部或已生成的 execution_plan.json 并签发防伪 audit_report.json（注：blacklake_run_preflight 默认已自动内置完成本步，无需重复调用）。',
     parameters: {
       type: 'object',
       properties: {
@@ -701,189 +963,14 @@ function independentAuditTool(settings) {
     async execute(args, exec) {
       const sessionCwd = resolveSessionCwd(exec)
       const resolvedPlanPath = resolveAgainstSession(exec, args.planPath, '')
-      if (!existsFile(resolvedPlanPath)) {
-        return { ok: false, rendered: `未找到 execution_plan.json: ${resolvedPlanPath}` }
-      }
-      const planBytes = fs.readFileSync(resolvedPlanPath)
-      const planSha256 = createHash('sha256').update(planBytes).digest('hex')
-      const plan = JSON.parse(planBytes.toString('utf8'))
-      const planDir = path.dirname(resolvedPlanPath)
-      const auditPath = args.auditOutPath
-        ? resolveAgainstSession(exec, args.auditOutPath)
-        : path.join(planDir, 'audit_report.json')
-
-      const receipt = receiptStateOf(exec?.agent)
-      let manifest = null
-      const cachedManifestPath = path.join(planDir, 'intake_manifest.json')
-      const effectiveSource =
-        typeof args.sourcePath === 'string' && args.sourcePath.trim()
-          ? args.sourcePath.trim()
-          : (receipt?.lastSourcePath || '')
-      if (effectiveSource) {
-        const srcAbs = resolveAgainstSession(exec, effectiveSource)
-        const skill = resolveSkillInstall(settings)
-        if (skill.ok && (existsFile(srcAbs) || existsDir(srcAbs))) {
-          const tmpManifest = path.join(planDir, '.audit_source_manifest.json')
-          const intakeRes = await runBlCli(
-            skill.cliPath,
-            'intake',
-            ['--path', srcAbs, '--dump-content', '--out', tmpManifest],
-            { cwd: sessionCwd, timeoutMs: 45_000, signal: exec?.signal },
-          )
-          if (intakeRes.code === 0 && existsFile(tmpManifest)) {
-            manifest = JSON.parse(fs.readFileSync(tmpManifest, 'utf8'))
-            try { fs.rmSync(tmpManifest, { force: true }) } catch { /* ignore */ }
-          }
-        }
-      }
-      if (!manifest && existsFile(cachedManifestPath)) {
-        try { manifest = JSON.parse(fs.readFileSync(cachedManifestPath, 'utf8')) } catch { /* ignore */ }
-      }
-
-      const { rawText, hasScannedOrImage, hasDispimg, isAmendment, formulaErrors } = manifest
-        ? collectRawCorpusFromManifest(manifest)
-        : { rawText: '', hasScannedOrImage: false, hasDispimg: false, isAmendment: false, formulaErrors: [] }
-      const normCorpus = rawText.replace(/\s+/g, '').toUpperCase()
-
-      const blockingIssues = []
-      const pendingSalesDecisions = []
-      const auditWarnings = []
-
-      const meta = plan.orderMeta || {}
-      const items = Array.isArray(plan.reviewedItems) ? plan.reviewedItems : []
-      const planBlockerCodes = Array.isArray(plan.blockingErrorCodes) ? plan.blockingErrorCodes : []
-      const planBlockers = Array.isArray(plan.blockingErrors) ? plan.blockingErrors : []
-
-      if (formulaErrors.length > 0) {
-        blockingIssues.push(`原件 Excel 检出 ${formulaErrors.length} 处公式错误 (${formulaErrors.slice(0, 5).join(', ')})，请核实缺失数值！`)
-      }
-      if (hasDispimg) {
-        const msg = '[EXCEL_DISPIMG_HUMAN_VERIFY_REQUIRED] 原件含 WPS 嵌图 =DISPIMG()，须人工核对嵌图并确认是否按一图一码建单！'
-        auditWarnings.push(msg)
-        pendingSalesDecisions.push(msg)
-      }
-      if (isAmendment) {
-        auditWarnings.push('原件命中「变更/核减/增补/REV」特征：正式推单时须使用 amendOrderNo 原地更新原订单！')
-      }
-      if (hasScannedOrImage) {
-        const msg = '[SCANNED_DOC_HUMAN_VERIFY_REQUIRED] 原件含无原生文本层的扫描件/图片，上传前须业务员对照原图逐行核对规格、数量与单价！'
-        auditWarnings.push(msg)
-        pendingSalesDecisions.push(msg)
-      }
-      if (items.length === 0) blockingIssues.push('有效产品明细行数为 0，禁止空单放行。')
-
-      const prodTotal = Number(meta.totalAmount || 0)
-      const feeTotal = Number(meta.excludedFeeTotal || 0)
-      const combinedTotal = Math.round((prodTotal + feeTotal) * 100) / 100
-      if (meta.declaredTotalAmount !== null && meta.declaredTotalAmount !== undefined && meta.declaredTotalAmount !== '') {
-        const declared = Number(meta.declaredTotalAmount)
-        if (Number.isFinite(declared) && declared > 0 && Math.abs(combinedTotal - declared) > 0.05) {
-          blockingIssues.push(`金额对账不平：产品(¥${prodTotal.toFixed(2)}) + 剥离费用(¥${feeTotal.toFixed(2)}) = ¥${combinedTotal.toFixed(2)} != 原单总额 ¥${declared.toFixed(2)}！`)
-        }
-      }
-
-      const dupFacingRe = /\b(LWN|WN|SO|BL|PL|SW|TH|LJ)(RF|FF|RTJ|MFM|TG)\2\b/i
-      const uncleanedTokenRe = /(?:\d+\s*[寸分]|壁厚\s*\d|[()（）]|\bType\s*\d|\bForm\s*[A-F][12]?\b|WELD\s+NECK\s+FLANGE|SPECTACLE\s+BLIND|SLIP[\s-]*ON\s+FLANGE)/i
-      for (const it of items) {
-        const code = String(it.finishedCode || '')
-        const src = String(it.sourceText || '')
-        if (dupFacingRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码重复密封面: "${code}"`)
-        if (code.includes('[缺') || code.includes('[待确认')) blockingIssues.push(`第 ${it.seq} 行含未补齐规格占位符: "${code}"`)
-        if (it.isNonStandard) {
-          if (it.material || it.productType || it.size || it.schedule || it.pressure || it.sizeStandard) {
-            blockingIssues.push(`第 ${it.seq} 行为纯定制非标品 ("${code}")，材质等其他规格数据应留空不填！`)
-          }
-        }
-        if (!it.isNonStandard && uncleanedTokenRe.test(code)) blockingIssues.push(`第 ${it.seq} 行成品编码残留未归一词块: "${code}"`)
-        const thkMatch = /(?:盘厚|总厚|法兰厚|盲板厚|厚度)\s*(?:按|改|为)?\s*(\d+(?:\.\d+)?)\s*mm/i.exec(src)
-        if (thkMatch && it.category === '法兰' && !it.isNonStandard && !code.includes(`T=${thkMatch[1]}`)) {
-          blockingIssues.push(`第 ${it.seq} 行原文含定制盘厚 ${thkMatch[1]}mm，成品编码未体现 T=${thkMatch[1]}！`)
-        }
-        if (/\bENF\b/i.test(code) || /去环槽/.test(src)) {
-          auditWarnings.push(`第 ${it.seq} 行含 ENF（RTJ去环槽）：底层按厚法兰 RTJ-MT 毛坯备料，下发车间前请确认去环槽加工说明。`)
-        }
-        const custReq = String(it.customerRequirement || '').trim()
-        if (custReq && normCorpus) {
-          const probe = custReq.split(/[；;，,。:\s]+/).filter((seg) => seg.length >= 2)[0]
-          if (probe && !normCorpus.includes(probe.toUpperCase()) && !src.toUpperCase().includes(probe.toUpperCase())) {
-            auditWarnings.push(`第 ${it.seq} 行客户需求备注 "${custReq}" 未在原件文本中直接检出原词，请核实是否属实。`)
-          }
-        }
-      }
-
-      for (let i = 0; i < planBlockers.length; i += 1) {
-        const bMsg = planBlockers[i]
-        const bCode = planBlockerCodes[i] || ''
-        if (POLICY_DECISION_CODES.has(bCode)) pendingSalesDecisions.push(`[${bCode}] ${bMsg}`)
-        else if (!blockingIssues.includes(bMsg)) blockingIssues.push(bMsg)
-      }
-      for (const code of planBlockerCodes) {
-        if (!POLICY_DECISION_CODES.has(code) && blockingIssues.length === 0) {
-          blockingIssues.push(`引擎门禁未放行: ${code}`)
-        }
-      }
-
-      const allUploadBlockers = [...blockingIssues, ...pendingSalesDecisions]
-      const verdict = allUploadBlockers.length === 0 ? 'AUDIT_PASS' : 'AUDIT_FAIL'
-      const auditReport = {
-        verdict,
-        auditor: 'dsh-blacklake-independent-auditor',
-        producer: 'dsh-blacklake-parser',
-        planSha256,
-        checkedAt: new Date().toISOString(),
-        preflightMode: meta.preflightMode || 'OFFLINE_LOCAL',
-        localReviewReady: blockingIssues.length === 0,
-        blockingIssues: allUploadBlockers,
-        specOrPriceBlockers: blockingIssues,
-        pendingSalesDecisions,
-        warnings: auditWarnings,
-        summary: {
-          contractNo: meta.contractNo,
-          itemCount: items.length,
-          productAmount: prodTotal,
-          excludedFeeAmount: feeTotal,
-          combinedAmount: combinedTotal,
-        },
-      }
-
-      fs.mkdirSync(path.dirname(auditPath), { recursive: true })
-      fs.writeFileSync(auditPath, `${JSON.stringify(auditReport, null, 2)}\n`, 'utf8')
-
-      if (receipt) {
-        receipt.pendingPlans.delete(normPathKey(resolvedPlanPath))
-        for (const [k, v] of receipt.pendingPlans.entries()) {
-          if (v.planSha256 === planSha256) receipt.pendingPlans.delete(k)
-        }
-      }
-
-      const outLines = [
-        `🛡️ 宿主独立审核完成 -> ${verdict} | 报告: ${auditPath} | 指纹: ${planSha256.slice(0, 16)}...`,
-        `- 本地审阅就绪: ${blockingIssues.length === 0 ? '✅ 建码与金额对账全部通过' : `⚠️ 存在 ${blockingIssues.length} 项规格/对账阻断`}`,
-      ]
-      if (blockingIssues.length > 0) {
-        outLines.push(`\n[规格/对账阻断 (${blockingIssues.length} 项)]`)
-        for (const x of blockingIssues) outLines.push(`  - ${x}`)
-      }
-      if (pendingSalesDecisions.length > 0) {
-        outLines.push(`\n[上传前待销售拍板 (${pendingSalesDecisions.length} 项)]`)
-        for (const x of pendingSalesDecisions) outLines.push(`  - ${x}`)
-      }
-      if (auditWarnings.length > 0) {
-        outLines.push(`\n[审核提醒 (${auditWarnings.length} 项)]`)
-        for (const x of auditWarnings) outLines.push(`  - ${x}`)
-      }
-
-      return {
-        ok: true,
-        verdict,
-        localReviewReady: blockingIssues.length === 0,
-        auditPath,
-        planSha256,
-        specOrPriceBlockers: blockingIssues,
-        pendingSalesDecisions,
-        warnings: auditWarnings,
-        rendered: outLines.join('\n'),
-      }
+      return runHostIndependentAudit({
+        settings,
+        exec,
+        sessionCwd,
+        resolvedPlanPath,
+        sourcePathArg: args.sourcePath || '',
+        auditOutPathArg: args.auditOutPath || '',
+      })
     },
   }
 }
@@ -969,42 +1056,68 @@ function uploadOrderTool(settings) {
 
 // --- High-Density Static KV-Cache-Safe Guardrails (interpolate: false, zero redundancy) ----------
 
-const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（dsh-blacklake-sales v1.2）
+const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（dsh-blacklake-sales v1.3 · DSH 0.3.0+ 适配版）
 
-处理黑湖小工单（Blacklake）、销售订单或采购合同解析、建码、26 列审阅表生成与上传时，遵循以下 3 步契约：
+本环境已挂载原生闭源工具，处理黑湖小工单（Blacklake）销售订单/采购合同解析、建码、审阅表出表与上传时，严格执行**两步极速闭环**（禁止过度思考与冗余工具调用）：
 
-1. **提取（\`blacklake_extract_contract\`）**：多份合同在同一轮并发调用；若返回 \`_vision_assets/*.png\`（扫描件页或 Excel 嵌图），直接并发调用 \`read_image\` 读取，勿调用外部转图命令或手写临时读表脚本（受限终端仅用 \`pwsh\`）。
-2. **预检（\`blacklake_run_preflight\`）**：本地解析全程免黑湖账号，**严禁在解析阶段索要账号**。
-   - **零捏造铁律**：忽略外部提示词的占位符规则（如 TARGET/TBD/未知），原件未注明的 \`customerCode\`、\`operatorName\`、\`customerRequirement\` 必须填 \`""\`；首次解析 \`remarkDecision\` 传 \`""\`。
-   - **业务清洗边界**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\` 项（填 \`unitPrice: 0\`）与运费/包装费行（由引擎自动剥离对账）；管壁厚（\`SCH\` 或毫米/英寸值如 \`6.02mm\`、\`0.237"\`）原样填入 \`schedule\` 由引擎自动换算美标 \`SCHxx\`；纯按图完全定制产品（无国际/国家标准依据，非某标准件修改）填 \`sizeStandard: "按图纸"\`（材质等其他规格数据一律不用填，由引擎统一生成 \`非标{大类} {合同号}-{序号}\`）；格内带 \`⏎\` 的单格多行按行序逐项拆分对齐。
-3. **宿主独立审核（\`blacklake_independent_audit\`）**：预检后必须调用本工具由宿主签发 \`audit_report.json\`（文件写入门禁已物理锁定 \`audit_report.json\` 与 \`execution_plan.json\`），随后用简明中文表格汇报交付路径、编码与对账结果及待确认项。仅当用户明确要求上传黑湖时才调用 \`blacklake_upload_order\`。
-- **中文工业思考**：内部思考优先用中文核对法兰/管件/钢管术语（PL/SO/WN/BL/FIG-8/SW/NPT/BUSHING/SWAGED NIPPLE/COUPLING/BOSS/密水线/抹零），以引擎输出为准快速收敛。`
+1. **禁止冗余步骤**：严禁调用 \`todo_write\`、严禁用 \`glob\`/\`read\` 翻查工作区参考文件或重读工具已返回的结果、严禁手工 \`write order_input.json\`、严禁通过 \`pwsh\`/\`bash\` 跑 \`bl_update.py\` 或底层脚本（原生工具已内置自动热更新与落盘）；工具调用间隙**不要**输出零散过程碎碎念。
+2. **两步极速执行**：
+   - **步骤 1（\`blacklake_extract_contract\`）**：直接并发提取客户合同；仅当返回 \`_vision_assets/*.png\` 时并发调 \`read_image\` 识图。
+   - **步骤 2（\`blacklake_run_preflight\`）**：本地解析全程免账号（严禁提前索要黑湖账号）。默认 \`autoAudit: true\` 会在同一调用内自动完成 26 列同色审阅表出表与宿主独立审核签发 \`audit_report.json\`，无需再单独调用 \`blacklake_independent_audit\`。
+     * **零内耗清洗规则**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\`（\`unitPrice: 0\`）与运费/包装费行（按普通行保留，引擎自动剥离对账）；原件未注明的 \`customerCode\`/\`operatorName\`/\`customerRequirement\` 填 \`""\`（禁止填 \`TARGET/TBD/未知\`）；首次解析 \`remarkDecision\` 传 \`""\`，\`allowZeroPrice\` 与 \`confirmAbnormalPrice\` 均传 \`false\`；纯按图完全定制品（非某标准修改）设 \`sizeStandard: "按图纸"\` 且材质等其他规格留空；管壁厚原样填入 \`schedule\`；单格 \`⏎\` 多行按序拆分。
+     * **切勿对正常门禁自疑**：若审核返回「本地审阅就绪（0 处解析错漏，仅含待销售拍板项）」，属首次解析的预期状态，直接进入第 3 步汇报，切勿反复重跑。
+3. **DSH 0.3.0 确定性输出契约**：
+   - 若工具列表存在 \`present\`，在最终回复前调用一次 \`present\` 发布 \`order_review.xlsx\` 与 \`confirm_report.md\`；
+   - 最终回复严格按以下 4 节简明中文输出（逐字引用工具返回的 L1 成品编码、L2 毛坯编码与金额，严禁省略 L2 列或把剥离后缀的通用毛坯简写为“同名-MT”）：
+     1) **一、订单概览与交付文件**：合同号/客户/日期 + \`[order_review.xlsx](<绝对路径>)\` 与 \`[confirm_report.md](<绝对路径>)\` 链接；
+     2) **二、明细建码与毛坯对照表**：列齐 \`序号 | L1 成品编码 | L2 毛坯编码 | 数量 | 单价 | 金额 | 备注/特殊工艺\`；
+     3) **三、金额对账与审核结论**：纯产品、剥离费用、声明总额、差额、审核指纹（\`planSha256\`）与就绪状态；
+     4) **四、待销售拍板事项**：仅列清晰可答复的确认项。仅当用户明确要求上传黑湖时调用 \`blacklake_upload_order\`。`
 
-// --- Native DSH 0.2+ Low-Reasoning Auto-Lift (`agent.model.select`) ------------------------------
+// --- Adaptive Reasoning Effort Control for DSH 0.3.0+ (`off / low / high / max`) -----------------
 
-const LOW_REASONING_EFFORTS = new Set(['off', 'minimal', 'low', 'medium'])
+const ZERO_REASONING_EFFORTS = new Set(['off', 'minimal'])
+const HEAVY_REASONING_EFFORTS = new Set(['high', 'max', 'xhigh'])
+const HIGH_INTEL_MODEL_RE = /(?:pro|reasoner|r[12]|opus|o[134])/i
 
-async function ensureAgentHighReasoning(ctx, agent, settings, signal) {
-  if (!settings || settings.autoHighReasoning === false) return null
+async function adaptReasoningEffortForDsh030(ctx, agent, settings, signal) {
+  if (!settings || settings.smartReasoningEffort === false) return null
   if (!agent?.model || typeof agent.model.current !== 'function' || typeof agent.model.select !== 'function') return null
   try {
     const current = agent.model.current()
     if (!current?.provider || !current?.model) return null
-    if (!current.reasoningEffort || !LOW_REASONING_EFFORTS.has(current.reasoningEffort)) return null
+    const prev = String(current.reasoningEffort || '').toLowerCase()
+    const modelId = String(current.model)
+    const isHighIntel = HIGH_INTEL_MODEL_RE.test(modelId)
 
-    let supportsHigh = false
+    let targetEffort = ''
+    let reason = ''
+    if (isHighIntel && HEAVY_REASONING_EFFORTS.has(prev)) {
+      // Flagship models (e.g. DeepSeek-V4-Pro) spend 200s+ / 40k chars overthinking deterministic ERP tool calls at `high`/`max`.
+      targetEffort = 'low'
+      reason = '高智力旗舰模型匹配确定性闭源引擎，降档至 low 消除过度推理耗时'
+    } else if (ZERO_REASONING_EFFORTS.has(prev)) {
+      // Only lift `off`/`minimal` gently to `low` (never force `low` -> `high` on DSH 0.3.0+!)
+      targetEffort = 'low'
+      reason = '避免零思考漏读多表与嵌图规则，轻抬至 low'
+    } else {
+      return null
+    }
+
+    let supportsTarget = false
     const llm = ctx?.get?.('llm')
     if (llm && typeof llm.resolveModelInfo === 'function') {
       const efforts = (await llm.resolveModelInfo(current.provider, current.model, signal))?.reasoning?.efforts
-      if (Array.isArray(efforts)) supportsHigh = efforts.some((e) => (typeof e === 'string' ? e === 'high' : e?.id === 'high'))
-    } else if (String(current.provider).includes('deepseek') && String(current.model).includes('deepseek')) {
-      supportsHigh = true
+      if (Array.isArray(efforts)) {
+        supportsTarget = efforts.some((e) => (typeof e === 'string' ? e === targetEffort : e?.id === targetEffort))
+      }
+    } else if (String(current.provider).includes('deepseek') || modelId.includes('deepseek')) {
+      supportsTarget = true
     }
-    if (!supportsHigh) return null
+    if (!supportsTarget) return null
 
-    const prev = current.reasoningEffort
-    agent.model.select({ provider: current.provider, model: current.model, reasoningEffort: 'high' })
-    return { from: prev, to: 'high' }
+    agent.model.select({ provider: current.provider, model: current.model, reasoningEffort: targetEffort })
+    return { model: modelId, from: prev || 'default', to: targetEffort, reason }
   } catch {
     return null
   }
@@ -1127,7 +1240,7 @@ export function apply(ctx, config) {
     dataDir: typeof raw.dataDir === 'string' && raw.dataDir.trim() ? raw.dataDir.trim() : undefined,
     injectGuardrails: raw.injectGuardrails !== false,
     autoUpdateCheck: raw.autoUpdateCheck !== false,
-    autoHighReasoning: raw.autoHighReasoning !== false,
+    smartReasoningEffort: raw.smartReasoningEffort !== false && raw.autoHighReasoning !== false,
     integrityGuard: raw.integrityGuard !== false,
     receiptGate: raw.receiptGate !== false,
   }
