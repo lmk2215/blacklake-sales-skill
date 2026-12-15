@@ -1,6 +1,6 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.24",
+  "version": "3.4.25",
   "updatedAt": "2026-12-15",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.25",
+      "date": "2026-12-15",
+      "highlights": [
+        "dsh-blacklake-sales v1.3.1：修复 DSH 0.3.0 默认档位（缺省 high）漏触发高智力模型降档问题，补充原表词块直抄防过度思考指引并对齐 dsh.plugin.json 版本号"
+      ]
+    },
     {
       "version": "3.4.24",
       "date": "2026-12-15",
@@ -192,5 +199,5 @@
       ]
     }
   ],
-  "dshPluginVersion": "1.3.0"
+  "dshPluginVersion": "1.3.1"
 }

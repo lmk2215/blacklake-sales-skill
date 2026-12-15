@@ -1,4 +1,4 @@
-// dsh-blacklake-sales v1.3.0 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
+// dsh-blacklake-sales v1.3.1 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
 // Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
@@ -500,6 +500,7 @@ function extractContractTool(settings, ctxRef) {
       parts.push(
         '\n👉 [下一步极速指引] 直接构造结构化 order 并调用 blacklake_run_preflight（内部会自动落盘 order_input.json 并默认同步完成宿主独立审核）：\n' +
         '  - 严禁手工 write order_input.json，严禁用 glob/read 搜索工作区历史输出，严禁调用 todo_write；\n' +
+        '  - 规格字段直接照抄原表词块（如 productType="BLRF"/"Type 11B1"、schedule="S=2,9mm"、material="UNS S32750"/"1.4404"），无需反复纠结或手工拆分换算，闭源引擎内置全量归一化；\n' +
         '  - 运费/包装费/检测费保留为普通 item（category="其他" 或原品名）由引擎自动剥离对账；纯按图完全定制品仅填 category/qty/unitPrice 与 sizeStandard="按图纸"，材质等其他规格留空；\n' +
         '  - 若上方返回了 `_vision_assets/*.png`，请先并发调用 read_image 识图再构造 order。',
       )
@@ -1086,18 +1087,32 @@ async function adaptReasoningEffortForDsh030(ctx, agent, settings, signal) {
   try {
     const current = agent.model.current()
     if (!current?.provider || !current?.model) return null
-    const prev = String(current.reasoningEffort || '').toLowerCase()
     const modelId = String(current.model)
     const isHighIntel = HIGH_INTEL_MODEL_RE.test(modelId)
 
+    let modelInfo = null
+    const llm = ctx?.get?.('llm')
+    if (llm && typeof llm.resolveModelInfo === 'function') {
+      try {
+        modelInfo = await llm.resolveModelInfo(current.provider, current.model, signal)
+      } catch {
+        modelInfo = null
+      }
+    }
+
+    const rawPrev = String(current.reasoningEffort || '').toLowerCase()
+    const defaultEffort = String(modelInfo?.reasoning?.defaultEffort || (String(current.provider).includes('deepseek') || modelId.includes('deepseek') ? 'high' : '')).toLowerCase()
+    const effectivePrev = rawPrev || defaultEffort
+
     let targetEffort = ''
     let reason = ''
-    if (isHighIntel && HEAVY_REASONING_EFFORTS.has(prev)) {
-      // Flagship models (e.g. DeepSeek-V4-Pro) spend 200s+ / 40k chars overthinking deterministic ERP tool calls at `high`/`max`.
+    if (isHighIntel && HEAVY_REASONING_EFFORTS.has(effectivePrev)) {
+      // Flagship models (e.g. DeepSeek-V4-Pro) default to `high` in DSH 0.3.0 even when `current.reasoningEffort` is omitted,
+      // spending 200s+ / 40k chars overthinking deterministic ERP tool calls; tune down to `low`.
       targetEffort = 'low'
       reason = '高智力旗舰模型匹配确定性闭源引擎，降档至 low 消除过度推理耗时'
-    } else if (ZERO_REASONING_EFFORTS.has(prev)) {
-      // Only lift `off`/`minimal` gently to `low` (never force `low` -> `high` on DSH 0.3.0+!)
+    } else if (ZERO_REASONING_EFFORTS.has(effectivePrev)) {
+      // Only lift `off`/`minimal` gently to `low` (never force Flash `low` -> `high` on DSH 0.3.0+!)
       targetEffort = 'low'
       reason = '避免零思考漏读多表与嵌图规则，轻抬至 low'
     } else {
@@ -1105,19 +1120,16 @@ async function adaptReasoningEffortForDsh030(ctx, agent, settings, signal) {
     }
 
     let supportsTarget = false
-    const llm = ctx?.get?.('llm')
-    if (llm && typeof llm.resolveModelInfo === 'function') {
-      const efforts = (await llm.resolveModelInfo(current.provider, current.model, signal))?.reasoning?.efforts
-      if (Array.isArray(efforts)) {
-        supportsTarget = efforts.some((e) => (typeof e === 'string' ? e === targetEffort : e?.id === targetEffort))
-      }
+    const efforts = modelInfo?.reasoning?.efforts
+    if (Array.isArray(efforts)) {
+      supportsTarget = efforts.some((e) => (typeof e === 'string' ? e === targetEffort : (e?.id === targetEffort || e?.value === targetEffort)))
     } else if (String(current.provider).includes('deepseek') || modelId.includes('deepseek')) {
       supportsTarget = true
     }
     if (!supportsTarget) return null
 
     agent.model.select({ provider: current.provider, model: current.model, reasoningEffort: targetEffort })
-    return { model: modelId, from: prev || 'default', to: targetEffort, reason }
+    return { model: modelId, from: rawPrev || `default(${effectivePrev})`, to: targetEffort, reason }
   } catch {
     return null
   }
