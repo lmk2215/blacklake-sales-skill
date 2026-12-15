@@ -26,6 +26,7 @@ const optValue = (flag) => {
 const UNINSTALL = hasFlag('--uninstall')
 const RESTART_DESKTOP = hasFlag('--restart-desktop')
 const VERIFY_ONLY = hasFlag('--verify-only')
+const SKIP_SKILL_SYNC = hasFlag('--skip-skill-sync')
 const EXPLICIT_SKILL_SRC = optValue('--skill-src')
 const TARGET_PROFILES = ['desktop', 'web', 'acp']
 
@@ -49,16 +50,37 @@ function existsFile(p) {
   }
 }
 
+function copyFileWinSafe(src, dest) {
+  try {
+    fs.copyFileSync(src, dest)
+  } catch (err) {
+    if (err && (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') && existsFile(dest)) {
+      const aside = `${dest}.${process.pid}.old`
+      try { if (existsFile(aside)) fs.unlinkSync(aside) } catch { /* ignore */ }
+      try {
+        fs.renameSync(dest, aside)
+        fs.copyFileSync(src, dest)
+        return
+      } catch {
+        // Same running binary already in place when invoked from self-updating bl_cli.exe
+        if (path.basename(dest).toLowerCase() === 'bl_cli.exe') return
+        throw err
+      }
+    }
+    throw err
+  }
+}
+
 function copyDirRecursive(src, dest) {
   fs.mkdirSync(dest, { recursive: true })
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === '__pycache__' || entry.name.endsWith('.pyc')) continue
+    if (entry.name === '.git' || entry.name === '__pycache__' || entry.name.endsWith('.pyc') || entry.name.endsWith('.old')) continue
     const s = path.join(src, entry.name)
     const d = path.join(dest, entry.name)
     if (entry.isDirectory()) {
       copyDirRecursive(s, d)
     } else if (entry.isFile()) {
-      fs.copyFileSync(s, d)
+      copyFileWinSafe(s, d)
     }
   }
 }
@@ -313,8 +335,8 @@ async function main() {
     return
   }
 
-  // 1. Sync closed-source skill bundle if available
-  const skillSrc = findBundledSkillSrc()
+  // 1. Sync closed-source skill bundle if available (skipped when self-invoked from up-to-date skill)
+  const skillSrc = SKIP_SKILL_SYNC ? '' : findBundledSkillSrc()
   let skillSyncedFrom = null
   if (skillSrc && path.resolve(skillSrc) !== path.resolve(skillDestDir)) {
     copyDirRecursive(skillSrc, skillDestDir)

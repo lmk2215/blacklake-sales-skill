@@ -1,6 +1,7 @@
 ﻿param(
     [switch]$Uninstall,
     [switch]$RestartDesktop,
+    [switch]$SkipSkillSync,
     [string]$SkillSrc = ""
 )
 
@@ -13,6 +14,7 @@ $NodeCmd = Get-Command node -ErrorAction SilentlyContinue
 $NodeArgs = @($MjsScript)
 if ($Uninstall) { $NodeArgs += "--uninstall" }
 if ($RestartDesktop) { $NodeArgs += "--restart-desktop" }
+if ($SkipSkillSync) { $NodeArgs += "--skip-skill-sync" }
 if ($SkillSrc) { $NodeArgs += @("--skill-src", $SkillSrc) }
 
 if ($NodeCmd) {
