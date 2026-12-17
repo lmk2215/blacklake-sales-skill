@@ -14,6 +14,7 @@ export const FINGERPRINT_REL_FILES = [
   'cordis.patch.yml',
   'dsh.plugin.json',
   'host/audit-tools.js',
+  'host/browser-options.js',
   'host/bundled-skill-provider.js',
   'host/engine-bridge.mjs',
   'host/index.js',

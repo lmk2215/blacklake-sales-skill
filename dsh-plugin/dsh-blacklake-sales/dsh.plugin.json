@@ -1,13 +1,14 @@
 {
   "id": "dsh-blacklake-sales",
-  "version": "1.3.3",
-  "description": "黑湖小工单（Blacklake Lite）销售录单工作流 DSH 0.3.0+ 专属特化插件：自适应高智力模型思考档位防过度推理、两步极速合同提取与建码联动宿主独立审核、present 交付物卡片集成及确定性四段输出契约。",
+  "version": "1.4.0",
+  "description": "黑湖小工单（Blacklake Lite）销售录单工作流 DSH 0.3.0+ 专属特化插件：自适应高智力模型思考档位防过度推理、两步极速合同提取与建码联动宿主独立审核、内置独立 Edge（页面防误触锁屏）全自动 6 模块补词条及确定性四段输出契约。",
   "contributes": {
     "tools": [
       "blacklake_extract_contract",
       "blacklake_run_preflight",
       "blacklake_independent_audit",
-      "blacklake_upload_order"
+      "blacklake_upload_order",
+      "blacklake_sync_custom_options"
     ],
     "mcp": [],
     "commands": [],

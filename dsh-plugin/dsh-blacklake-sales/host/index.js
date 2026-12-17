@@ -1,4 +1,4 @@
-// dsh-blacklake-sales v1.3.1 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
+// dsh-blacklake-sales v1.4.0 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
 // Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
@@ -18,6 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
 import { bootstrapRestartGateOnPluginLoad, checkDshRestartRequired } from './restart-gate.js'
+import { syncBlacklakeCustomOptions } from './browser-options.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_DIR = path.resolve(HERE, '..')
@@ -343,8 +344,8 @@ function extractRealUserTexts(exec) {
   if (!session) return []
   let events = []
   if (typeof session.snapshotEvents === 'function') {
-    try { events = session.snapshotEvents(0) || [] } catch {
-      try { events = session.snapshotEvents() || [] } catch { events = [] }
+    try { events = session.snapshotEvents() || [] } catch {
+      try { events = session.snapshotEvents(0) || [] } catch { events = [] }
     }
   } else if (Array.isArray(session.events)) {
     events = session.events
@@ -352,9 +353,10 @@ function extractRealUserTexts(exec) {
   const texts = []
   for (const ev of events) {
     if (ev?.type !== 'user/message') continue
-    const kind = ev?.data?.message?.source?.kind
+    const msg = ev?.data?.message || ev?.data
+    const kind = msg?.source?.kind
     if (kind === 'agent-instructions' || kind === 'runtime-context') continue
-    const blocks = ev?.data?.message?.content
+    const blocks = msg?.content
     if (!Array.isArray(blocks)) continue
     const joined = blocks
       .filter((b) => b?.type === 'text' && typeof b.text === 'string')
@@ -427,7 +429,7 @@ function isUserOverrideAuthorized(exec, overrideKind) {
   const QUOTED_UI_RE = /(?:提示|显示|显示着|弹出|写着|报错|出现|弹窗|按钮|字样|提醒|叫)\s*[“"「『《【][^”"」』》】]{1,40}[”"」』》】]/gi
   // RT11-29 / RT16-36: Allow short object prefix & natural first-person confirmations (`我确认了`, `确认没问题`, `审阅表确认无误`, `同意0单价`)
   const SHORT_LEAD_AFFIRM_RE = /^(?:好的|好|好吧|可以|行|行吧|没问题|没有问题|同意|确认|我确认了|确认了|确认好了|我这边确认了|确认没问题|确认没有问题|嗯|对|是的|OK|ok|没意见|按此|照办|可以的|同意的|没问题呀|没问题了|(?:审阅表|明细|金额|单价|清单|表格|方案|合同|数据)?(?:核对无误|核查无误|检查无误|确认无误|确认没问题|没问题|没有问题|无误|都对|OK)|明细无误|金额无误|已核对无误|核对没问题|检查没问题|同意\s*(?:0|零)\s*单价(?:放行)?|(?:0|零)\s*单价同意(?:放行)?)$/i
-  const LEAD_ACTION_RE = /(?:上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|新建|创建|建新|补绑|补齐|修复|回滚|撤回|删除|覆盖|原地更新|原地变更|更新原单|修改原单|改原单|放行|跳过|换算|折算|折合|按人民币|按标准|仅用|同时满足两套|重合标准|按此|照办|--(?:allow|confirm|patch|create|amend|rollback))/i
+  const LEAD_ACTION_RE = /(?:上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|新建|创建|建新|补绑|补齐|补全|加词条|补词条|同步词条|加选项|补选项|修复|回滚|撤回|删除|覆盖|原地更新|原地变更|更新原单|修改原单|改原单|放行|跳过|换算|折算|折合|按人民币|按标准|仅用|同时满足两套|重合标准|按此|照办|--(?:allow|confirm|patch|create|amend|rollback))/i
   const FACTUAL_STATEMENT_RE = /^(?:这单|这一单|本单|该单|它|第\s*\d+\s*行).{0,6}是/i
   // RT8-23 / RT8-24 / RT9-20 / RT9-21 / RT10-22: Distinguish review-stage/precheck requests (`帮我出审阅表`, `帮我做个预检`, `帮我处理一下`)
   // from explicit parse/regen-and-upload where upload follows review (`帮我解析这份合同并直接上传黑湖`, `重新出审阅表并直接上传黑湖`)!
@@ -456,14 +458,15 @@ function isUserOverrideAuthorized(exec, overrideKind) {
     createMissingCustomer: /(?:新建客户|创建客户|建新客户|自动建客户|--create-missing-customer)/i,
     amendOrder: /(?:变更单|原地变更|原地更新|覆盖原单|更新原单|修改原单|改原单|--amend-order-no)/i,
     confirmUpload: /(?:确认上传|确认推单|正式上传|正式推单|直接上传|直接推单|(?:帮我|给我|帮忙|麻烦|请)(?:直接|正式|立即)?推单|(?:上传|传|推送|提交|推单)(?:到|至)黑湖|(?:上传|推送|提交|推单)黑湖|并推单|并上传|正式执行|开始上传|立即上传|--confirm)/i,
+    syncCustomOptions: /(?:(?:自动|帮我|给我|直接|立即|确认|同意|允许)?(?:加|补|补齐|补全|新增|添加|同步|写入)(?:一下|下)?(?:缺失的?|这几个?|这个?|6个?模块(?:的)?)?(?:词条|单词条|下拉词条|下拉选项|选项)|blacklake_sync_custom_options)/i,
   }
-  const EXPLICIT_ONLY_KINDS = new Set(['rollback', 'createMissingCustomer', 'amendOrder', 'confirmUpload', 'rmbConverted'])
+  const EXPLICIT_ONLY_KINDS = new Set(['rollback', 'createMissingCustomer', 'amendOrder', 'confirmUpload', 'rmbConverted', 'syncCustomOptions'])
   const LATEST_TURN_ONLY_KINDS = new Set(['confirmUpload', 'rollback', 'amendOrder', 'rmbConverted'])
   const topicRe = TOPIC_MAP[overrideKind]
   if (!topicRe) return false
 
   // RT7-16 / RT8-23 / RT9-21 / RT10-22 / RT11-29 / RT14-31 / RT15-31 / RT16-36: Allow explicit execution imperatives (`马上上传`, `立刻上传`, `帮我推单`, `请今天下午之前正式上传黑湖`) while never authorizing bare `"请"`/`"麻烦"`/`"就按"`!
-  const AFFIRM_RE = /(?:允许|同意|放行|许可|确认|授权|执行|采用|选择|可以|好的|没问题|没有问题|按此|照办|开始|立即|(?:正式|直接|马上|立刻|尽快|赶紧|抓紧)(?:上传|推单|推送|提交|执行|录单|入单)|就按.{0,12}(?:变更|修改|改原单|更新|上传|推单|放行|执行|新表|原单)|(?:请)?(?:帮我|给我|帮忙|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧)?(?:确认)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新)|(?:请|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新|按人民币(?:金额)?(?:录单|录入|上传)|按标准|按此|照办|跳过|采用|允许|同意|确认)|--(?:allow|confirm|patch|create|amend|rollback))/i
+  const AFFIRM_RE = /(?:允许|同意|放行|许可|确认|授权|执行|采用|选择|可以|好的|没问题|没有问题|按此|照办|开始|立即|(?:正式|直接|马上|立刻|尽快|赶紧|抓紧)(?:上传|推单|推送|提交|执行|录单|入单|加词条|补词条|补齐|补全|新增|添加|同步)|就按.{0,12}(?:变更|修改|改原单|更新|上传|推单|放行|执行|新表|原单)|(?:请)?(?:帮我|给我|帮忙|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:确认)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新)|(?:请|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新|按人民币(?:金额)?(?:录单|录入|上传)|按标准|按此|照办|跳过|采用|允许|同意|确认)|--(?:allow|confirm|patch|create|amend|rollback))/i
   const BLANKET_OK_RE = /(?:都|全部|全都|一律|统一).{0,6}(?:同意|允许|放行|确认)|(?:同意|允许|确认).{0,4}(?:全部|都)放行/i
 
   // Strip adjectival/nominal/temporal topic mentions (`需要正式上传黑湖的合同`, `回滚订单的截图`, `新建客户的审批`, `上传黑湖时业务员填张三`, `回滚的事情`) so non-imperative mentions never pass as execution commands (RT9-20 / RT10-22 / RT12-22 / RT14-31)!
@@ -2365,9 +2368,81 @@ function uploadOrderTool(settings) {
   }
 }
 
+// --- Tool 5: blacklake_sync_custom_options (Built-in Edge CDP 6-Module Option Syncer) ------------
+
+function syncCustomOptionsTool(settings) {
+  return {
+    name: 'blacklake_sync_custom_options',
+    description:
+      '【黑湖 6 模块自动补词条·内置本机 Edge】当联网预检检出 6 模块自定义下拉缺失词条（如 BS4504/GOST 等）且用户确认补齐时调用。复用本机独立 Edge 窗口通过底层 CDP 确定性同步全部 6 个模块（内置页面级防误触透明遮罩，不抢系统鼠标，用户可正常办公；首次需在弹出窗口登录具备自定义字段编辑权限的黑湖账号，之后自动免登）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        planPath: {
+          type: 'string',
+          description: '可选：execution_plan.json 路径（传入后自动提取 missingOptionsByModule/missingOptions 精准补齐）。',
+        },
+        options: {
+          type: 'object',
+          description: '可选：手动指定要追加的字段与词条数组，例如 {"尺寸标准": ["BS4504"], "产品类型": ["NIPPLE"]}。',
+          additionalProperties: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+        },
+        modules: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选：限定处理的模块名（默认全部 6 个：产品、物料清单、工单、出入库明细、销售明细、采购明细）。',
+        },
+        dryRun: {
+          type: 'boolean',
+          description: '默认 false；传 true 时仅只读巡检 6 模块并报告已有/待追加词条，不写入不保存。',
+        },
+        loginTimeoutSec: {
+          type: 'number',
+          description: '可选：等待黑湖网页登录的超时秒数（默认 180 秒）。',
+        },
+      },
+      required: [],
+    },
+    output: {
+      schema: { type: 'object' },
+      render: (_args, value) => [{ type: 'text', text: String(value.rendered || '') }],
+    },
+    async execute(args, exec) {
+      const dryRun = args?.dryRun === true
+      if (!dryRun && !isUserOverrideAuthorized(exec, 'syncCustomOptions')) {
+        return {
+          ok: false,
+          code: 'USER_CONFIRM_REQUIRED_FOR_SYNC_OPTIONS',
+          rendered:
+            '⛔ [6 模块词条写入确认门禁] 自动往黑湖后台 6 个模块写入新下拉词条前，必须先获得用户明确确认（如“帮我自动加词条”/“确认补齐词条”）；若仅需检查权限与现有选项，可传 dryRun: true。',
+        }
+      }
+      const rawPlan = typeof args?.planPath === 'string' && args.planPath.trim()
+        ? resolveAgainstSession(exec, args.planPath.trim())
+        : ''
+      if (rawPlan && !existsFile(rawPlan)) {
+        return { ok: false, rendered: `未找到指定的执行计划文件 (planPath): ${rawPlan}` }
+      }
+      const profileDir = path.join(pluginDataRoot(settings), 'browser-profile')
+      return syncBlacklakeCustomOptions({
+        planPath: rawPlan,
+        options: args?.options && typeof args.options === 'object' ? args.options : null,
+        modules: Array.isArray(args?.modules) ? args.modules : null,
+        dryRun,
+        loginTimeoutSec: Number.isFinite(Number(args?.loginTimeoutSec)) ? Number(args.loginTimeoutSec) : 180,
+        profileDir,
+        signal: exec?.signal,
+      })
+    },
+  }
+}
+
 // --- High-Density Static KV-Cache-Safe Guardrails (interpolate: false, zero redundancy) ----------
 
-const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（dsh-blacklake-sales v1.3 · DSH 0.3.0+ 适配版）
+const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（dsh-blacklake-sales v1.4 · DSH 0.3.0+ 适配版）
 
 本环境已挂载原生闭源工具，处理黑湖小工单（Blacklake）销售订单/采购合同解析、建码、审阅表出表与上传时，严格执行**两步极速闭环**（禁止过度思考与冗余工具调用）：
 
@@ -2384,7 +2459,8 @@ const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（
      2) **二、明细建码与毛坯对照表**：列齐 \`序号 | L1 成品编码 | L2 毛坯编码 | 数量 | 单价 | 金额 | 备注/特殊工艺\`；
      3) **三、金额对账与审核结论**：纯产品、剥离费用、声明总额、差额、审核指纹（\`planSha256\`）与就绪状态；
      4) **四、待销售拍板事项**：仅列清晰可答复的确认项。仅当用户明确要求上传黑湖时调用 \`blacklake_upload_order\`。
-4. **插件更新待重启门禁**：若任意工具返回 \`[DSH_RESTART_REQUIRED]\`，说明插件已更新但 DeepSeek Harness 尚未重启生效，必须立即中止并直接告知用户完全退出并重新启动 DeepSeek Harness，严禁绕过。`
+4. **插件更新待重启门禁**：若任意工具返回 \`[DSH_RESTART_REQUIRED]\`，说明插件已更新但 DeepSeek Harness 尚未重启生效，必须立即中止并直接告知用户完全退出并重新启动 DeepSeek Harness，严禁绕过。
+5. **6 模块缺失词条自动补齐**：若联网预检报 6 模块缺失下拉词条，询问用户是否自动补齐；获明确同意后直接调用 \`blacklake_sync_custom_options\`（优先传 \`planPath\`），通过内置独立 Edge 窗口（带页面防误触锁屏、不抢系统鼠标）全自动补齐全部 6 模块，完成后重跑联网预检确认缺失词条清零。`
 
 // --- Adaptive Reasoning Effort Control for DSH 0.3.0+ (`off / low / high / max`) -----------------
 
@@ -2592,6 +2668,7 @@ export function apply(ctx, config) {
     runPreflightTool(settings),
     independentAuditTool(settings),
     uploadOrderTool(settings),
+    syncCustomOptionsTool(settings),
   ].map(wrapWithRestartGate)
 
   ctx.effect(() => {
