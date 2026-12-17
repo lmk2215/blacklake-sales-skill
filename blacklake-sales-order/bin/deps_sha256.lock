@@ -1,0 +1,23 @@
+# Official allowlisted native wheel SHA-256 lock (RT16-06; also embedded into native CLI binary)
+0589acb808a4cc0b96b12cd30d582969b7ca9b403a2b61c0b79f5886cd6d463e  # lxml/objectify.cp313-win_amd64.pyd
+182df491e23e00eceda2ff193081fe785fc587c1a7f316f54a9768891e7a03bc  # lxml/_elementpath.cp313-win_amd64.pyd
+1d4332a447cab13dec8e3a533ad579e0e562b79e40822c931f33769758fc7156  # cryptography/hazmat/bindings/_rust.pyd
+21b7160d4a6da9590794fdb38718982060b5c92d56fb0e441fc8b62ee789be8d  # _cffi_backend.cp313-win_amd64.pyd
+2e3e5cce3aea38c603680ca3da5d161fad123ce23a803bb692a56aff608989be  # PIL/_avif.cp313-win_amd64.pyd
+43292c50f18dafa1d92dec67e076d2340a361a24e510edb6ccfe8de7364b6b10  # pymupdf/_extra.pyd
+497fd40c5b45aaa596f39a2144e7ad02410e376f9477afe07b6f6c775945a96c  # _brotli.cp313-win_amd64.pyd
+635016d56edc1d262bb58459c22f000b4db2f34040ab78f35f04b052e66dc104  # lxml/builder.cp313-win_amd64.pyd
+743cd66d1caee61baae5e19f9bb1bf373edcb778562fa17eea969ad4dc712f7c  # lxml/etree.cp313-win_amd64.pyd
+7ecb50b954d13d72b7a0ff565872332443cdbc83a36e58a56b2b949a56f32549  # PIL/_imagingcms.cp313-win_amd64.pyd
+850f6204c6372a6a7ddd06aa887bad7440b7d8785ec9f28c9b4973bdae4d978b  # lxml/html/diff.cp313-win_amd64.pyd
+88756e8e0e3f6180e518da25d379597c861e2d20d716ef001894789b515c1777  # PIL/_imaging.cp313-win_amd64.pyd
+8b0a0a990523eaecf695ec7f9bb5660047b11948649a7e89369141c03dc589d9  # pymupdf/_mupdf.pyd
+8ccd6128481d5a3a15993c2f8a69585694ff972652a6b06dcaee276fc65633a7  # PIL/_imagingtk.cp313-win_amd64.pyd
+9258afb6d01d044c174ca7381f4a7362a7d115ce38f0f8b3de6b83098e37f34d  # lxml/sax.cp313-win_amd64.pyd
+9918faf8d90faa86e03e48479c6a62383be71da759254afded18591a406a92fe  # PIL/_webp.cp313-win_amd64.pyd
+998184dce298f24a4c2b080a9173594c96c6f78796732bdd8e95ca0e557557cb  # pymupdf/mupdfcpp64.dll
+9aa1903b1c4ecd1269a2f7575a62f764492b5510b43fe477970ecc606595cfc5  # PIL/_imagingmorph.cp313-win_amd64.pyd
+9d5bbea6a877a48ed7995a0640ecb0a5567d9fad544a4a1fbf9f22d507029b57  # PIL/_imagingmath.cp313-win_amd64.pyd
+b6d6ac7c69931a033fb092b4a0cb391fdbd8a675b2ec02cf3e26467123f65788  # lxml/html/_difflib.cp313-win_amd64.pyd
+e94673a471a0b6fd5e92e8b6cdbdfe16e2e91bcf5689e9e4c9b391ab43788d85  # PIL/_imagingft.cp313-win_amd64.pyd
+fb898a1f5ace57805834f390407500bdb6ef93eff326a252ad334a8aae809d8e  # pypdfium2_raw/pdfium.dll
