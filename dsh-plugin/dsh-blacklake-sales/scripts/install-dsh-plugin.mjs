@@ -9,6 +9,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { writeRestartRequiredMarker } from '../host/restart-gate.js'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -348,6 +349,12 @@ async function main() {
     removeLinkOrDir(pluginDestDir)
     copyDirRecursive(PLUGIN_SRC_DIR, pluginDestDir)
   }
+  writeRestartRequiredMarker({
+    pluginDir: pluginDestDir,
+    pluginId: PLUGIN_NAME,
+    displayName: '黑湖销售录单 (dsh-blacklake-sales)',
+    reason: '插件已完成安装/更新，在重启 DeepSeek Harness 完成重载前拒绝使用该技能',
+  })
 
   // 3. Mount into all existing DSH profiles (`desktop`, `web`, `acp`)
   for (const prof of TARGET_PROFILES) {

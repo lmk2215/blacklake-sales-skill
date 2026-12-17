@@ -33,7 +33,7 @@ description: >-
 >
 > #### 2️⃣ 云端热更新播报规则
 > - **若 `bl_update.py`（或 `blacklake_extract_contract`）输出包含 `[UPDATED]`**：**必须立即重新读取更新后的 `SKILL.md`**，并在回复开头告知用户：「🔄 检测到『黑湖销售录单技能包』云端新版本，已自动从 `v旧版本` 更新至 `v新版本`，更新内容如下：……」
-> - **若输出 `[DSH_PLUGIN_RESTORED]`**：告知用户已自动从远端拉取并修复 `dsh-blacklake-sales` 插件，请重启一次 DeepSeek Harness 客户端激活后继续处理订单。
+> - **⛔ 若输出 `[DSH_RESTART_REQUIRED]` 或 `[DSH_PLUGIN_RESTORED]`**：说明 `dsh-blacklake-sales` 插件刚完成更新/修复，DeepSeek Harness 尚未重启以加载新版插件。**在完成重启之前必须立即拒绝执行本次订单解析/录单请求**，明确告知用户完全退出并重新启动 DeepSeek Harness 客户端后再重新发送需求（重启前严禁尝试绕过插件执行任何底层脚本）！
 > - **若输出 `[UP_TO_DATE]` 或 `[OFFLINE_SKIP]`**：静默进入正常录单流程，无需播报版本信息。
 
 ---

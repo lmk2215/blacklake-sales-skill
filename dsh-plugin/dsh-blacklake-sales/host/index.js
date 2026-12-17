@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
+import { bootstrapRestartGateOnPluginLoad, checkDshRestartRequired } from './restart-gate.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_DIR = path.resolve(HERE, '..')
@@ -865,7 +866,7 @@ async function maybeCheckCloudUpdate(cliPath, config = {}, signal) {
   lastUpdateCheckAt = now
   const res = await runBlCli(cliPath, 'update', ['--check-and-update'], { timeoutMs: 20_000, signal })
   const combined = `${res.stdout || ''}\n${res.stderr || ''}`.trim()
-  cachedUpdateNotice = (combined.includes('[UPDATED]') || combined.includes('NATIVE_REPAIRED')) ? combined : ''
+  cachedUpdateNotice = (combined.includes('[DSH_RESTART_REQUIRED]') || combined.includes('[UPDATED]') || combined.includes('NATIVE_REPAIRED')) ? combined : ''
   return cachedUpdateNotice
 }
 
@@ -1080,6 +1081,18 @@ function extractContractTool(settings, ctxRef) {
         updateNotice = await maybeCheckCloudUpdate(skill.cliPath, settings, exec?.signal)
       } catch (repErr) {
         return { ok: false, rendered: String(repErr?.message || repErr) }
+      }
+      const gateAfterUpdate = checkDshRestartRequired(settings.restartGateState)
+      if (gateAfterUpdate.blocked) {
+        return gateAfterUpdate
+      }
+      if (updateNotice && updateNotice.includes('[DSH_RESTART_REQUIRED]')) {
+        return {
+          ok: false,
+          status: 'DSH_RESTART_REQUIRED',
+          restartRequired: true,
+          rendered: updateNotice,
+        }
       }
       const reasoningShift = await adaptReasoningEffortForDsh030(ctxRef, exec?.agent, settings, exec?.signal)
       const res = await runBlCli(
@@ -2370,7 +2383,8 @@ const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（
      1) **一、订单概览与交付文件**：合同号/客户/日期 + \`[order_review.xlsx](<绝对路径>)\` 与 \`[confirm_report.md](<绝对路径>)\` 链接；
      2) **二、明细建码与毛坯对照表**：列齐 \`序号 | L1 成品编码 | L2 毛坯编码 | 数量 | 单价 | 金额 | 备注/特殊工艺\`；
      3) **三、金额对账与审核结论**：纯产品、剥离费用、声明总额、差额、审核指纹（\`planSha256\`）与就绪状态；
-     4) **四、待销售拍板事项**：仅列清晰可答复的确认项。仅当用户明确要求上传黑湖时调用 \`blacklake_upload_order\`。`
+     4) **四、待销售拍板事项**：仅列清晰可答复的确认项。仅当用户明确要求上传黑湖时调用 \`blacklake_upload_order\`。
+4. **插件更新待重启门禁**：若任意工具返回 \`[DSH_RESTART_REQUIRED]\`，说明插件已更新但 DeepSeek Harness 尚未重启生效，必须立即中止并直接告知用户完全退出并重新启动 DeepSeek Harness，严禁绕过。`
 
 // --- Adaptive Reasoning Effort Control for DSH 0.3.0+ (`off / low / high / max`) -----------------
 
@@ -2543,6 +2557,11 @@ function summarizeSessionEvents(events = []) {
 
 export function apply(ctx, config) {
   healBrokenCordisOverlays()
+  const restartGateState = bootstrapRestartGateOnPluginLoad({
+    pluginId: 'dsh-blacklake-sales',
+    displayName: '黑湖销售录单 (dsh-blacklake-sales)',
+    pluginDir: PACKAGE_DIR,
+  })
   const raw = config || {}
   const settings = {
     skillDir: typeof raw.skillDir === 'string' && raw.skillDir.trim() ? raw.skillDir.trim() : undefined,
@@ -2553,17 +2572,27 @@ export function apply(ctx, config) {
     integrityGuard: raw.integrityGuard !== false,
     receiptGate: raw.receiptGate !== false,
     enableLocalControlBridge: raw.enableLocalControlBridge === true || process.env.BL_ENABLE_LOCAL_CONTROL_BRIDGE === '1',
+    restartGateState,
   }
 
   let disposed = false
   ctx.effect(() => () => { disposed = true }, 'dsh-blacklake-sales: lifecycle')
+
+  const wrapWithRestartGate = (toolDef) => ({
+    ...toolDef,
+    async execute(args, exec) {
+      const gate = checkDshRestartRequired(restartGateState)
+      if (gate.blocked) return gate
+      return toolDef.execute(args, exec)
+    },
+  })
 
   const definitions = [
     extractContractTool(settings, ctx),
     runPreflightTool(settings),
     independentAuditTool(settings),
     uploadOrderTool(settings),
-  ]
+  ].map(wrapWithRestartGate)
 
   ctx.effect(() => {
     const disposers = []
@@ -2587,6 +2616,20 @@ export function apply(ctx, config) {
       () =>
         ctx.on('tools/pre-execute', async (exec, next) => {
           if (disposed) return next()
+          const tNameLow = String(exec?.name || '').toLowerCase()
+          if (/(?:bash|pwsh|powershell|shell|terminal|exec|command|run)/.test(tNameLow)) {
+            const argBlob = typeof exec?.arguments === 'string' ? exec.arguments : JSON.stringify(exec?.arguments || '')
+            if (/\bbl_(?:preflight|intake|execute|token)(?:\.py)?\b|\bbl_cli(?:\.exe)?\s+(?:preflight|intake|execute|token)\b/i.test(argBlob)) {
+              const gate = checkDshRestartRequired(restartGateState)
+              if (gate.blocked) {
+                return {
+                  kind: 'deny',
+                  reason: gate.rendered,
+                  info: { name: exec?.name || 'tool', code: 'DSH_RESTART_REQUIRED' },
+                }
+              }
+            }
+          }
           const hit = classifyProtectedArtifactMutation(exec?.name, exec?.arguments)
           if (!hit) return next()
           return {
