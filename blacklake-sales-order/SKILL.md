@@ -114,7 +114,7 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
 - 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<预检输出的PLAN_SHA256>"`, `"blockingIssues": []`）。
 
 ### 第 4 步：向销售呈交双向同色审阅表并确认意图
-展示 `order_review.xlsx` 与 `confirm_report.md`（若使用者仅需本地解析出表、暂不上传黑湖，交付审阅表并解答核对问题即可，**无需索要黑湖账号**）。若准备推进上传黑湖，须获得销售明确回复：
+展示 `order_review.xlsx` 与 `confirm_report.md`（若使用者仅需本地解析出表、暂不上传黑湖，交付审阅表并解答核对问题即可，**无需索要黑湖账号**）。**若原表序号列不连贯（非 `1~n` 连续自然数，存在跳号/缺失），引擎会输出非阻断的 `SEQ_DISCONTINUITY_NOTICE` 提醒，务必明确告知使用者知晓，并继续按表格内行顺序顺延上传、不受干扰。**若准备推进上传黑湖，须获得销售明确回复：
 1. **业务员实名（`operatorName`）**是否准确？
 2. **客户需求备注是否上传黑湖**？（不设默认，获回复后传 `--remark-decision upload | skip | per-row`；AI 内部解释说明永不上传！）
 3. **若有合同本身阻断门禁**（如缺合同号 `MISSING_CONTRACT_NO`、缺尺寸标准 `MISSING_SIZE_STANDARD`、钢管缺定尺长度 `MISSING_PIPE_LENGTH` / 缺双端处理 `MISSING_PIPE_END_FINISH` / 米数不可整除 `PIPE_METER_NOT_DIVISIBLE`、0单价 `--allow-zero-price`、总价差额 `--confirm-abnormal-price`）：逐一核实解决。
