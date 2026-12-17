@@ -811,7 +811,16 @@ export async function syncBlacklakeCustomOptions({
       if (st?.looksLikeLogin) {
         if (!hadLoginPrompt) {
           hadLoginPrompt = true
-          try { await page.send('Page.bringToFront') } catch { /* ignore */ }
+          try {
+            const winInfo = await page.send('Browser.getWindowForTarget', {})
+            if (winInfo?.windowId !== undefined) {
+              await page.send('Browser.setWindowBounds', {
+                windowId: winInfo.windowId,
+                bounds: { windowState: 'normal' },
+              })
+            }
+            await page.send('Page.bringToFront')
+          } catch { /* ignore */ }
         }
         await setShield(
           page,
@@ -1105,6 +1114,8 @@ export async function syncBlacklakeCustomOptions({
     if (page) {
       if (keepOpen) {
         await setShield(page, 'off', '', '').catch(() => {})
+      } else {
+        await page.send('Browser.close').catch(() => {})
       }
       page.close()
     }
