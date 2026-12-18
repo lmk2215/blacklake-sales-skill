@@ -1,4 +1,4 @@
-// dsh-blacklake-sales v1.4.0 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
+// dsh-blacklake-sales v1.4.1 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
 // Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
@@ -10,7 +10,7 @@
 //      lifting `off/minimal -> low` without forcing Flash `low -> high`.
 //   4. Deterministic 4-section output contract + DSH 0.3.0 `present` deliverable card integration.
 
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -414,16 +414,16 @@ function isUserOverrideAuthorized(exec, overrideKind) {
   // - NEVER false-block real past-completed confirmation with customer/finance, current first-person confirmation (`我确认正式上传黑湖了`), OR polite imperatives (`请安排尽快上传黑湖`)!
   const DEFERRED_OR_MANUAL_OR_DELEGATE_RE = /(?:等会|待会|待会儿|一会儿|一会|稍后|晚点|过会|回头|自己去|自己来|我自己|我来(?:操作|处理|跟|找|沟通|联系|问)|网页端|手工|手动|去网页|问下|问一下|询问|咨询|打听|(?:(?<!已)(?<!已经)(?<!刚)(?<!刚才)(?:我来|我去|先|再|去|还要|需要|待|得|要)跟.{0,8}(?:沟通|确认|商量|说一声|汇报|反映|核实)|跟.{0,8}(?:沟通一下|沟通下|商量一下|商量下|确认一下|确认下|核实一下|核实下|说一声|汇报一下|汇报下|反映一下|反映下))|(?:让|叫|交给|交由|转给|由|派|委托)[\u4e00-\u9fa5A-Za-z]{1,8}(?:去|来|负责|帮着)?(?:正式|直接)?(?:处理|操作|去办|来做|来弄|做|弄|跟进|负责|确认|新建|创建|上传|推单|推送|修改|回滚)|安排(?!一下|下|正式|直接|立即|马上|尽快|立刻|赶紧|抓紧|帮我|给我|回滚|上传|推单|新建|创建|修改|更新|放行)[\u4e00-\u9fa5A-Za-z]{1,6}(?:去|来|负责)?(?:处理|操作|去办|来做|来弄|做|弄|跟进|负责|确认|新建|创建|上传|推单|推送|修改|回滚)|[\u4e00-\u9fa5A-Za-z]{1,6}(?:会|将|来|去)?负责.{0,6}(?:上传|推单|推送|新建|创建|回滚|修改|更新|处理)|(?:审批|申请).{0,8}(?:已经|已)?(?:提交|发给|发送|送|报)(?:给)?(?:财务|老板|领导|经理|总监|审批)|(?:提交|发给|报给).{0,8}审批)/i
   const NON_EXEC_DOC_PREP_RE = /(?:列一下|列出|(?:列一下|列出|整理|出个|出一份|做个|做一份|准备|发我|给我看|看看).{0,10}(?:清单|模板|汇报|报告|总结|简报|PPT|纪要|注意事项|要点|方案|文档|材料)|(?:清单|模板|汇报|报告|截图).{0,4}(?:发我|给我|先看|草稿)|整理一份|整理个|准备一份|拟一份|起草|写好|写一份|写个|通知邮件|邮件草稿|邮件模板|应急预案|预案|注意事项|方案草稿|草稿|汇总一下|汇报给(?:经理|老板|领导|财务|总监))/i
-  const PAST_TIME_CUE_RE = /(?:昨天|前天|上周|上礼拜|上个?月|上次|之前|早些时候|刚才|刚刚|已经|已)/i
+  const PAST_TIME_CUE_RE = /(?:昨天|前天|前几天|上周|上礼拜|上个?月|上次|之前|早些时候|今天上午|今天早上|刚才|刚刚|刚(?!好)|已经|已)/i
   const CURRENT_FIRST_PERSON_CONFIRM_RE = /^(?:我(?:这边|这里|本人)?(?:确认|同意|批准|拍板)|(?:请|麻烦)?帮我|(?:请|麻烦)给我|请(?:正式|直接|立即|马上|尽快))(?:正式|直接|立即|马上|尽快)?(?:确认)?(?:上传|推单|推送|提交|回滚|新建|创建|修改|更新)/i
-  const PAST_ALREADY_DONE_EXEC_RE = /(?:(?:昨天|前天|上周|上礼拜|上个?月|上次|之前|早些时候|我|销售|同事|对方|刚才|刚刚|刚才已经|刚刚已经|已经|已).{0,12}(?:帮我|把(?:这单|该单|那单|订单|合同|原单)?)?(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?(?:成功(?:了)?|完成(?:了)?|好了|搞定(?:了)?|了|完|过|掉了)|(?:昨天|前天|上周|上礼拜|上个?月|上次)(?:已经|已)?(?:把(?:这单|该单|那单|订单|合同|原单)?)?(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?|(?:昨天|前天|上周|之前|刚才|刚刚|刚才已经|刚刚已经|已经|已)(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?(?:成功(?:了)?|完成(?:了)?|好了|搞定(?:了)?|了|完|过|掉了))/i
+  const PAST_ALREADY_DONE_EXEC_RE = /(?:(?:昨天|前天|前几天|上周|上礼拜|上个?月|上次|之前|早些时候|今天上午|今天早上|上午|早上|我|销售|同事|对方|刚才|刚刚|刚|刚才已经|刚刚已经|已经|已).{0,12}(?:帮我|把(?:这单|该单|那单|订单|合同|原单)?)?(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?(?:成功(?:了)?|完成(?:了)?|好了|搞定(?:了)?|了|完|过|掉了)|(?:昨天|前天|前几天|上周|上礼拜|上个?月|上次)(?:已经|已)?(?:把(?:这单|该单|那单|订单|合同|原单)?)?(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?|(?:昨天|前天|前几天|上周|之前|今天上午|今天早上|刚才|刚刚|刚|刚才已经|刚刚已经|已经|已)(?:正式|直接|自动)?(?:上传|推单|推送|提交|回滚|撤回|新建客户|创建客户|建新客户|修改原单|更新原单|原地变更|原地更新)(?:订单|原单|该单|这单)?(?:到|至)?(?:黑湖)?(?:成功(?:了)?|完成(?:了)?|好了|搞定(?:了)?|了|完|过|掉了))/i
   const isPastAlreadyDoneExec = (clTxt) => {
     const t = String(clTxt || '').trim()
     if (CURRENT_FIRST_PERSON_CONFIRM_RE.test(t) && !PAST_TIME_CUE_RE.test(t)) return false
     return PAST_ALREADY_DONE_EXEC_RE.test(t)
   }
-  // RT16-36: Catch bare future schedules (`周一`/`12月20日`/`月底`/`过两天`) while allowing deadline urgencies (`请今天下午之前正式上传黑湖`)!
-  const FUTURE_PLAN_EXEC_RE = /(?:(?:计划|打算|准备).{0,6}(?:今晚|今夜|今天下午|今天晚上|明早|明天|后天|大后天|过[两三几\d]+天|过阵子|下周|下礼拜|下个?月|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|周末|月底|月初|年底|稍后|晚点|回头|之后|等会|待会).{0,12}(?:上传|推单|推送|提交|新建|创建|回滚|撤回|修改|更新|执行)|(?:今晚|今夜|今天下午|今天晚上|明早|明天|后天|大后天|过[两三几\d]+天|过阵子|下周|下礼拜|下个?月|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|周末|月底|月初|年底)(?:上午|中午|下午|晚上|早上|早点|晚点)?(?:\s*\d{1,2}\s*[点时])?(?!\s*(?:之前|以前|前|以内|内)).{0,8}(?:再|去|来|才|正式|直接)?(?:上传|推单|推送|提交|新建|创建|回滚|撤回|修改|更新|执行))/i
+  // RT16-36 + Virgin-Principle Hardening: Catch bare future schedules (`周一`/`明晚`/`下星期`/`节后`/`12月20日`/`月底`) AND `<deadline>前打算/计划/准备上传`, while allowing real deadline urgencies (`请今天下午之前正式上传黑湖`)!
+  const FUTURE_PLAN_EXEC_RE = /(?:(?:计划|打算|准备).{0,6}(?:今晚|今夜|今天下午|今天晚上|明早|明晚|明天|后天|大后天|过[两三几\d]+天|过阵子|下周|下礼拜|下星期|下个?月|明年|节后|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|周末|月底|月初|年底|稍后|晚点|回头|之后|等会|待会).{0,12}(?:上传|推单|推送|提交|新建|创建|回滚|撤回|修改|更新|执行)|(?:今晚|今夜|今天下午|今天晚上|明早|明晚|明天|后天|大后天|过[两三几\d]+天|过阵子|下周|下礼拜|下星期|下个?月|明年|节后|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|周末|月底|月初|年底)(?:上午|中午|下午|晚上|早上|早点|晚点)?(?:\s*\d{1,2}\s*[点时])?(?!\s*(?:之前|以前|前|以内|内)).{0,8}(?:再|去|来|才|正式|直接)?(?:上传|推单|推送|提交|新建|创建|回滚|撤回|修改|更新|执行)|(?:今晚|今夜|今天下午|今天晚上|明早|明晚|明天|后天|大后天|过[两三几\d]+天|过阵子|下周|下礼拜|下星期|下个?月|明年|节后|周[一二三四五六日天]|星期[一二三四五六日天]|\d{1,2}月\d{1,2}[日号]|周末|月底|月初|年底)(?:上午|中午|下午|晚上|早上|早点|晚点)?\s*(?:之前|以前|前).{0,8}(?:打算|计划|准备|会).{0,10}(?:上传|推单|推送|提交|新建|创建|回滚|撤回|修改|更新|执行))/i
   const FIRST_PERSON_CONFIRMED_WITH_PARTY_STRIP_RE = /(?:我)?(?:已|已经|刚|刚才)?(?:跟|和|与|向)(?:客户|财务|采购|技术|工程|质检|跟单|同事|经理|老板|领导|销售|对方)(?:那边|那头|方|这边)?(?:沟通|确认|商量|核实|核对|对齐)(?:过了?|完了?|好了?|了)?/gi
   const isThirdPartyReportClause = (clTxt) => THIRD_PARTY_REPORT_RE.test(String(clTxt || '').replace(FIRST_PERSON_CONFIRMED_WITH_PARTY_STRIP_RE, ' '))
   const QUOTED_UI_RE = /(?:提示|显示|显示着|弹出|写着|报错|出现|弹窗|按钮|字样|提醒|叫)\s*[“"「『《【][^”"」』》】]{1,40}[”"」』》】]/gi
@@ -457,7 +457,7 @@ function isUserOverrideAuthorized(exec, overrideKind) {
     dualStandard: /(?:双标准|双标|两套标准|按标准\s*[12一二]|仅用标准|重合标准|同时满足两套|--confirm-dual-standard)/i,
     createMissingCustomer: /(?:新建客户|创建客户|建新客户|自动建客户|--create-missing-customer)/i,
     amendOrder: /(?:变更单|原地变更|原地更新|覆盖原单|更新原单|修改原单|改原单|--amend-order-no)/i,
-    confirmUpload: /(?:确认上传|确认推单|正式上传|正式推单|直接上传|直接推单|(?:帮我|给我|帮忙|麻烦|请)(?:直接|正式|立即)?推单|(?:上传|传|推送|提交|推单)(?:到|至)黑湖|(?:上传|推送|提交|推单)黑湖|并推单|并上传|正式执行|开始上传|立即上传|--confirm)/i,
+    confirmUpload: /(?:确认上传|确认推单|正式上传|正式推单|直接上传|直接推单|(?:帮我|给我|帮忙|麻烦|请)(?:直接|正式|立即)?推单|(?:上传|传|推送|提交|推单)(?:到|至)?黑湖|并推单|并上传|正式执行|开始上传|立即上传|--confirm)/i,
     syncCustomOptions: /(?:(?:自动|帮我|给我|直接|立即|确认|同意|允许)?(?:加|补|补齐|补全|新增|添加|同步|写入)(?:一下|下)?(?:缺失的?|这几个?|这个?|6个?模块(?:的)?)?(?:词条|单词条|下拉词条|下拉选项|选项)|blacklake_sync_custom_options)/i,
   }
   const EXPLICIT_ONLY_KINDS = new Set(['rollback', 'createMissingCustomer', 'amendOrder', 'confirmUpload', 'rmbConverted', 'syncCustomOptions'])
@@ -466,7 +466,7 @@ function isUserOverrideAuthorized(exec, overrideKind) {
   if (!topicRe) return false
 
   // RT7-16 / RT8-23 / RT9-21 / RT10-22 / RT11-29 / RT14-31 / RT15-31 / RT16-36: Allow explicit execution imperatives (`马上上传`, `立刻上传`, `帮我推单`, `请今天下午之前正式上传黑湖`) while never authorizing bare `"请"`/`"麻烦"`/`"就按"`!
-  const AFFIRM_RE = /(?:允许|同意|放行|许可|确认|授权|执行|采用|选择|可以|好的|没问题|没有问题|按此|照办|开始|立即|(?:正式|直接|马上|立刻|尽快|赶紧|抓紧)(?:上传|推单|推送|提交|执行|录单|入单|加词条|补词条|补齐|补全|新增|添加|同步)|就按.{0,12}(?:变更|修改|改原单|更新|上传|推单|放行|执行|新表|原单)|(?:请)?(?:帮我|给我|帮忙|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:确认)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新)|(?:请|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:放行|上传|传(?:到|至)黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新|按人民币(?:金额)?(?:录单|录入|上传)|按标准|按此|照办|跳过|采用|允许|同意|确认)|--(?:allow|confirm|patch|create|amend|rollback))/i
+  const AFFIRM_RE = /(?:允许|同意|放行|许可|确认|授权|执行|采用|选择|可以|好的|没问题|没有问题|按此|照办|开始|立即|(?:正式|直接|马上|立刻|尽快|赶紧|抓紧)(?:上传|传(?:到|至)?黑湖|推单|推送|提交|执行|录单|入单|加词条|补词条|补齐|补全|新增|添加|同步)|就按.{0,12}(?:变更|修改|改原单|更新|上传|推单|放行|执行|新表|原单)|(?:请)?(?:帮我|给我|帮忙|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:确认)?(?:放行|上传|传(?:到|至)?黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新)|(?:请|麻烦)(?:安排(?:一下|下)?)?(?:今天(?:上午|中午|下午|晚上)?之前|今晚之前|明早之前|明天之前)?(?:直接|立即|正式|马上|尽快|立刻|赶紧|抓紧|自动)?(?:放行|上传|传(?:到|至)?黑湖|推单|推送|提交|执行|录单|录入|入单|下单|新建|创建|建新|自动建|补绑|补齐|补全|加词条|补词条|同步词条|新增|添加|修复|回滚|撤回|删除|变更|修改|改原单|覆盖|更新|按人民币(?:金额)?(?:录单|录入|上传)|按标准|按此|照办|跳过|采用|允许|同意|确认)|--(?:allow|confirm|patch|create|amend|rollback))/i
   const BLANKET_OK_RE = /(?:都|全部|全都|一律|统一).{0,6}(?:同意|允许|放行|确认)|(?:同意|允许|确认).{0,4}(?:全部|都)放行/i
 
   // Strip adjectival/nominal/temporal topic mentions (`需要正式上传黑湖的合同`, `回滚订单的截图`, `新建客户的审批`, `上传黑湖时业务员填张三`, `回滚的事情`) so non-imperative mentions never pass as execution commands (RT9-20 / RT10-22 / RT12-22 / RT14-31)!
@@ -524,7 +524,7 @@ function isUserOverrideAuthorized(exec, overrideKind) {
   const STD_CODE_PREFIX_RE = /^(?:ASME|ANSI|ASTM|DIN|EN|ISO|GB|HG|SH|JB|JIS|MSS|API|BS|UNS|SCH|CLASS|CL|DN|PN|NPS|TYPE|FORM)[-_]/i
   // RT13-30 / RT14-31 / RT15-31: Capture BOTH alphanumeric (`26JX-001`, `WZDJ-202601`) AND pure numeric company contracts (`合同26529`, `合同26543`)!
   const TURN_CONTRACT_ID_RE = /(?<![A-Z0-9])(?:\d{2}[A-Z]{2,5}[-_][A-Z0-9\-]{2,}|(?:YH|ANY|MT|HT|SC|PO|SO|PI)[-_]?\d{4,}[A-Z0-9\-_]*|[A-Z]{2,8}[-_]\d{4,}[A-Z0-9\-_]*)(?![A-Z0-9])/gi
-  const TURN_PURE_NUM_CONTRACT_RE = /(?:合同(?:号|编号)?|订单(?:号|编号)?|单号|批号)\s*(?:[:：#\s]|No\.?)*(\d{5,8})(?!\d)/gi
+  const TURN_PURE_NUM_CONTRACT_RE = /(?:合同(?:号|编号)?|订单(?:号|编号)?|单号|批号)\s*(?:[:：#\s]|No\.?)*(\d{5,8})(?!\d|\s*(?:元|块|人民币|万|千|百|件|片|个|套|支|根|米|kg|公斤|吨|年|月|日|号|下单|付款|到账))/gi
   const extractTurnContracts = (txt) => {
     const rawS = String(txt || '')
     const ms = (rawS.toUpperCase().match(TURN_CONTRACT_ID_RE) || []).filter((tok) => !STD_CODE_PREFIX_RE.test(tok))
@@ -540,16 +540,17 @@ function isUserOverrideAuthorized(exec, overrideKind) {
   const isTurnTaskOrContractBoundary = (turnStr, sents, isEarlierTurn = false) => {
     if (!sents || sents.length === 0) return false
     const allReviewOrInspect = sents.every(
-      (s) => isSentenceReviewStageOnly(s) || hasPendingInspectRequest(s) || (/(?:新合同|另一份|换一份|下一份)/.test(s) && !DIRECT_EXECUTE_UPLOAD_RE.test(s)),
+      (s) => isSentenceReviewStageOnly(s) || hasPendingInspectRequest(s) || (NEW_CONTRACT_SWITCH_RE.test(s) && !DIRECT_EXECUTE_UPLOAD_RE.test(s)),
     )
     if (allReviewOrInspect) return true
-    if (/(?:新合同|另一份合同|换一份合同|下一份合同)/.test(turnStr) && sents.some((s) => isSentenceReviewStageOnly(s))) {
+    if (NEW_CONTRACT_SWITCH_RE.test(turnStr) && sents.some((s) => isSentenceReviewStageOnly(s))) {
       return true
     }
-    // RT11-25: In earlier turns during backward lookback, encountering a new file path (e.g. Turn 2 `"把 D:\orders\26YH-002.xlsx 录入一下"`)
-    // or fresh contract intake prompt MUST `break` immediately so Turn 1 Contract A authorizations NEVER leak into Turn 3 Contract B!
+    // RT11-25 + Virgin-Principle: In earlier turns during backward lookback, encountering a new file path,
+    // contract-switch cue (`换一单`/`第二单`/`下一单`), or fresh contract intake prompt MUST `break` immediately!
     if (isEarlierTurn) {
       if (FILE_PATH_OR_EXT_RE.test(turnStr)) return true
+      if (NEW_CONTRACT_SWITCH_RE.test(turnStr)) return true
       if (/(?:录入一下|帮我录一下|录一下这单|处理一下这份|帮我处理这份|新的一单)/.test(turnStr)) return true
     }
     return false
@@ -2522,115 +2523,6 @@ async function adaptReasoningEffortForDsh030(ctx, agent, settings, signal) {
   }
 }
 
-// --- Local Owner-Only Desktop Session Bridge -----------------------------------------------------
-
-const DESKTOP_SESSIONS_ROUTE = '/blacklake-sales/api/desktop/sessions'
-const DESKTOP_PROMPT_ROUTE = '/blacklake-sales/api/desktop/prompt'
-
-function createBridgeAuth(settings = {}) {
-  const root = pluginDataRoot(settings)
-  const tokenFile = path.join(root, 'http.token')
-  const portFile = path.join(root, 'desktop-bridge.json')
-  const token = randomBytes(32).toString('hex')
-  try {
-    fs.mkdirSync(root, { recursive: true })
-    fs.writeFileSync(tokenFile, `${token}\n`, { mode: 0o600 })
-  } catch { /* in-memory token still protects routes */ }
-  return { root, token, tokenFile, portFile }
-}
-
-function writeBridgeEndpointInfo(auth, webServer) {
-  try {
-    const payload = {
-      pid: process.pid,
-      protocol: webServer.protocol || 'http:',
-      host: '127.0.0.1',
-      port: webServer.port,
-      tokenFile: auth.tokenFile,
-      startedAt: new Date().toISOString(),
-    }
-    fs.writeFileSync(auth.portFile, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 })
-  } catch { /* best effort */ }
-}
-
-function isLoopbackHostHeader(hostHeader) {
-  if (typeof hostHeader !== 'string' || !hostHeader) return false
-  try {
-    const h = new URL(`http://${hostHeader}`).hostname.toLowerCase()
-    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]'
-  } catch {
-    return false
-  }
-}
-
-function verifyBearer(req, expectedToken) {
-  const m = /^Bearer\s+([A-Za-z0-9._~+/=-]{16,512})$/i.exec(String(req.headers?.authorization || '').trim())
-  if (!m) return false
-  const a = Buffer.from(m[1], 'utf8')
-  const b = Buffer.from(expectedToken, 'utf8')
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-
-function sendJson(res, status, data) {
-  res.statusCode = status
-  res.setHeader('content-type', 'application/json; charset=utf-8')
-  res.setHeader('cache-control', 'no-store')
-  res.end(JSON.stringify(data))
-}
-
-function readBodyJson(req, limit = 128 * 1024) {
-  return new Promise((resolve) => {
-    let total = 0
-    let text = ''
-    req.on('data', (chunk) => {
-      total += chunk.length
-      if (total > limit) {
-        req.destroy()
-        resolve(null)
-        return
-      }
-      text += chunk.toString('utf8')
-    })
-    req.on('end', () => {
-      try { resolve(JSON.parse(text || '{}')) } catch { resolve(null) }
-    })
-    req.on('error', () => resolve(null))
-  })
-}
-
-function summarizeSessionEvents(events = []) {
-  let steps = 0
-  let turns = 0
-  let lastAssistantText = ''
-  const toolCalls = []
-  for (const ev of events) {
-    if (!ev || typeof ev !== 'object') continue
-    if (ev.type === 'turn/start') turns += 1
-    if (ev.type === 'step/start') steps += 1
-    if (ev.type === 'assistant/message' && Array.isArray(ev.data?.content)) {
-      const texts = []
-      for (const block of ev.data.content) {
-        if (block?.type === 'text' && typeof block.text === 'string' && block.text.trim()) texts.push(block.text)
-        else if (block?.type === 'tool_call' || block?.type === 'tool-call' || block?.name) {
-          toolCalls.push(block.name || block.toolName || 'tool')
-        }
-      }
-      if (texts.length > 0) lastAssistantText = texts.join('\n')
-    }
-    if (ev.type === 'tool/result' && ev.data?.toolName && !toolCalls.includes(ev.data.toolName)) {
-      toolCalls.push(ev.data.toolName)
-    }
-  }
-  return {
-    eventCount: events.length,
-    turns,
-    steps,
-    lastEventType: events.at(-1)?.type || null,
-    toolCalls,
-    lastAssistantText,
-  }
-}
-
 export function apply(ctx, config) {
   healBrokenCordisOverlays()
   const restartGateState = bootstrapRestartGateOnPluginLoad({
@@ -2647,7 +2539,6 @@ export function apply(ctx, config) {
     smartReasoningEffort: raw.smartReasoningEffort !== false && raw.autoHighReasoning !== false,
     integrityGuard: raw.integrityGuard !== false,
     receiptGate: raw.receiptGate !== false,
-    enableLocalControlBridge: raw.enableLocalControlBridge === true || process.env.BL_ENABLE_LOCAL_CONTROL_BRIDGE === '1',
     restartGateState,
   }
 
@@ -2768,118 +2659,4 @@ export function apply(ctx, config) {
       )
     })
   }
-
-  if (!settings.enableLocalControlBridge) {
-    return
-  }
-  const isLoopbackRemote = (req) => {
-    const ip = String(req?.socket?.remoteAddress || '')
-    return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
-  }
-  const auth = createBridgeAuth(settings)
-  ctx.inject(['webServer', 'sessionController'], (deskCtx) => {
-    deskCtx.effect(() => {
-      writeBridgeEndpointInfo(auth, deskCtx.webServer)
-      const timer = setTimeout(() => writeBridgeEndpointInfo(auth, deskCtx.webServer), 1500)
-      timer.unref?.()
-      return () => clearTimeout(timer)
-    }, 'dsh-blacklake-sales: publish desktop bridge port')
-
-    deskCtx.effect(
-      () =>
-        deskCtx.webServer.register({
-          kind: 'exact',
-          path: DESKTOP_SESSIONS_ROUTE,
-          handler: async (req, res) => {
-            if (!isLoopbackRemote(req) || !isLoopbackHostHeader(req.headers?.host) || !verifyBearer(req, auth.token)) {
-              sendJson(res, 401, { ok: false, error: 'unauthorized' })
-              return
-            }
-            if (req.method !== 'GET') {
-              sendJson(res, 405, { ok: false, error: 'GET only' })
-              return
-            }
-            try {
-              const qSessionId = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('sessionId') || ''
-              const workspaces = (deskCtx.get('workspaceRegistry')?.list?.() || []).map((w) => ({
-                id: w.id,
-                title: w.title,
-                path: w.path,
-                sessionIds: w.sessionIds,
-              }))
-              let sessionDetail = null
-              if (qSessionId) {
-                const liveAgent = deskCtx.get('agents')?.get?.(qSessionId)
-                let events = []
-                if (liveAgent?.session?.snapshotEvents) {
-                  events = liveAgent.session.snapshotEvents(0)
-                } else if (deskCtx.get('sessionQuery')?.observeSession) {
-                  const obs = await deskCtx.get('sessionQuery').observeSession(qSessionId)
-                  try { events = obs.events || [] } finally { obs[Symbol.dispose]?.() }
-                }
-                sessionDetail = {
-                  sessionId: qSessionId,
-                  status: liveAgent ? liveAgent.status : 'cold',
-                  ...summarizeSessionEvents(events),
-                }
-              }
-              sendJson(res, 200, { ok: true, workspaces, sessionDetail })
-            } catch (err) {
-              sendJson(res, 500, { ok: false, error: String(err?.message || err) })
-            }
-          },
-        }),
-      'dsh-blacklake-sales: desktop sessions route',
-    )
-
-    deskCtx.effect(
-      () =>
-        deskCtx.webServer.register({
-          kind: 'exact',
-          path: DESKTOP_PROMPT_ROUTE,
-          handler: async (req, res) => {
-            if (!isLoopbackRemote(req) || !isLoopbackHostHeader(req.headers?.host) || !verifyBearer(req, auth.token)) {
-              sendJson(res, 401, { ok: false, error: 'unauthorized' })
-              return
-            }
-            if (req.method !== 'POST') {
-              sendJson(res, 405, { ok: false, error: 'POST only' })
-              return
-            }
-            const body = await readBodyJson(req)
-            if (!body || typeof body.text !== 'string' || !body.text.trim()) {
-              sendJson(res, 400, { ok: false, error: 'text is required' })
-              return
-            }
-            try {
-              const createReq = {}
-              if (typeof body.workspaceId === 'string' && body.workspaceId.trim()) createReq.workspaceId = body.workspaceId.trim()
-              else if (typeof body.cwd === 'string' && body.cwd.trim()) createReq.cwd = body.cwd.trim()
-              if (typeof body.sessionId === 'string' && body.sessionId.trim()) createReq.sessionId = body.sessionId.trim()
-
-              let targetSessionId = createReq.sessionId
-              if (body.reuseExistingActive !== true || !targetSessionId) {
-                targetSessionId = (await deskCtx.sessionController.create(createReq)).sessionId
-              }
-              if (typeof body.title === 'string' && body.title.trim()) {
-                try { await deskCtx.sessionController.commands.rename({ sessionId: targetSessionId, title: body.title.trim() }) } catch { /* optional */ }
-              }
-              const accepted = await deskCtx.sessionController.prompt(
-                {
-                  sessionId: targetSessionId,
-                  requestId: randomUUID(),
-                  mode: body.mode === 'steer' ? 'steer' : 'queue',
-                  content: [{ type: 'text', text: body.text }],
-                },
-                AbortSignal.timeout(15_000),
-              )
-              sendJson(res, 200, { ok: true, sessionId: targetSessionId, ...accepted })
-            } catch (err) {
-              sendJson(res, 500, { ok: false, error: String(err?.message || err) })
-            }
-          },
-        }),
-      'dsh-blacklake-sales: desktop prompt route',
-    )
-  })
 }

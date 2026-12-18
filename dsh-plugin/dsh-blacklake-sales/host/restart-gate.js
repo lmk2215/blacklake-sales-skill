@@ -91,7 +91,7 @@ function resolveInstalledContext(pluginDir, pluginId) {
       installedDir: normPlugin,
     }
   }
-  const dshHome = path.resolve(process.env.DSH_HOME || path.join(os.homedir(), '.dsh'))
+  const dshHome = path.resolve(process.env.QG_DSH_HOME || process.env.DSH_HOME || path.join(os.homedir(), '.dsh'))
   return {
     isUnderDshPlugins: false,
     dshHome,
