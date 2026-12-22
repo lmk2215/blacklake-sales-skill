@@ -43,7 +43,7 @@ description: >-
 > **🔓 免账号本地解析铁律（极其重要！）**：
 > 1. **解析与出表阶段（下方第 1 ~ 4 步）完全不需要黑湖账号或 `blacklake_token.txt`！**
 > 2. 当使用者未提供黑湖账号、或本地没有 `blacklake_token.txt` 时，**严禁中断流程、严禁在解析阶段提前向使用者索要黑湖账号、更严禁绕开闭源引擎自行手搓推导编码！**
-> 3. 直接不传 `--token-file`（或传 `--offline`）调用 `scripts/bl_preflight.py`，闭源引擎 `bin/bl_cli.exe` 会自动以 **`OFFLINE_LOCAL`（免账号离线本地解析模式）** 完整运行全部内置编码、通用/定制毛坯分流、BOM 规格明细与双向同色校对规则，原汁原味产出 26 列 `order_review.xlsx`、`confirm_report.md` 与 `execution_plan.json`！
+> 3. 直接不传 `--token-file`（或传 `--offline`）调用 `scripts/bl_preflight.py`，闭源引擎 `bin/bl_cli.exe` 会自动以 **`OFFLINE_LOCAL`（免账号离线本地解析模式）** 完整运行全部内置编码、通用/定制毛坯分流、BOM 规格明细与双向同色校对规则，原汁原味产出 28 列 `order_review.xlsx`、`confirm_report.md` 与 `execution_plan.json`！
 > 4. **只有在第 5 步（使用者明确确认需要将订单正式上传至黑湖系统）且本地尚无有效 Token 时，才向使用者索要黑湖账号登录**，并在上传前自动补跑一次 `--require-online` 联网查重复核！
 
 ---
@@ -76,6 +76,8 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
   "items": [
     {
       "seq": 1,
+      "itemSeq": "原合同「序号」列原值(有该列且有值则原样传字符串如 '8' 或 '1'；无序号列或该行为空则留空 '' 自动跳过，严禁将行号编入 itemSeq！)",
+      "piNo": "原合同「PI号/PI序号」列原值(有该列且有值则原样传字符串如 '8' 或 'PI-01'；无该列或该行为空则留空 '' 自动跳过！)",
       "sourceText": "该行原件完整原文(供双向同色校对高亮)",
       "category": "法兰 | 对焊管件 | 高压管件 | 低压管件 | 钢管 | 圆棒",
       "productType": "原件产品类型(如 WN / Type 11B1 / 90° ELBOW / SEAMLESS PIPE；纯按图完全定制品留空)",
@@ -104,9 +106,9 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
   --out-dir "./preflight_out"
 ```
 引擎自动产出（并在控制台直出 `PLAN_SHA256`，无需单独调 `Get-FileHash`）：
-1. `order_review.xlsx`（26 列双向同色校对审阅表：14 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
+1. `order_review.xlsx`（28 列双向同色校对审阅表：含按需录入的「序号」「PI号」共 16 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
 2. `confirm_report.md`（人类可读确认表与门禁提示）；
-3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、以及订单编号与合同号统一的销售单执行计划）。
+3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、按需写入销售明细的「序号」/「PI号」自定义栏目、以及订单编号与合同号统一的销售单执行计划）。
 
 ### 第 3 步：复杂订单独立审核门禁（免账号本地可审 · 严禁自审！）
 - 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`，如反重力 `research` 子智能体）**；

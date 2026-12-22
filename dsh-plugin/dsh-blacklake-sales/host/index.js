@@ -1,4 +1,4 @@
-// dsh-blacklake-sales v1.4.1 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
+// dsh-blacklake-sales v1.4.2 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
 // Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
@@ -1138,6 +1138,7 @@ function extractContractTool(settings, ctxRef) {
         '\n👉 [下一步极速指引] 直接构造结构化 order 并调用 blacklake_run_preflight（内部会自动落盘 order_input.json 并默认同步完成宿主独立审核）：\n' +
         '  - 严禁手工 write order_input.json，严禁用 glob/read 搜索工作区历史输出，严禁调用 todo_write；\n' +
         '  - 规格字段直接照抄原表词块（如 productType="BLRF"/"Type 11B1"、schedule="S=2,9mm"、material="UNS S32750"/"1.4404"），无需反复纠结或手工拆分换算，闭源引擎内置全量归一化；\n' +
+        '  - 原表「序号」与「PI号/PI序号」按需录入（有就传、没有就跳过）：仅当原表存在对应列且该行非空时，将原值以字符串填入 itemSeq / piNo（如 "8"、"008"）；原表无该列或该行为空时填 "" 自动跳过，严禁将表格行序编入 itemSeq；\n' +
         '  - 运费/包装费/检测费保留为普通 item（category="其他" 或原品名）由引擎自动剥离对账；纯按图完全定制品仅填 category/qty/unitPrice 与 sizeStandard="按图纸"，材质等其他规格留空；\n' +
         '  - 若上方返回了 `_vision_assets/*.png`，请先并发调用 read_image 识图再构造 order。',
       )
@@ -1797,6 +1798,19 @@ async function runHostIndependentAudit({
         auditWarnings.push(`第 ${it.seq} 行客户需求备注 "${custReq}" 未在原件文本中直接检出原词，请核实是否属实。`)
       }
     }
+    const piNoVal = String(it.piNo || '').trim()
+    if (piNoVal && normCorpus && !hasScannedOrImage && !hasDispimg) {
+      const piProbe = piNoVal.replace(/\s+/g, '').toUpperCase()
+      const piStrippedZero = piProbe.replace(/^0+(?=\d)/, '')
+      if (
+        piProbe &&
+        !normCorpus.includes(piProbe) &&
+        (!piStrippedZero || !normCorpus.includes(piStrippedZero)) &&
+        !src.toUpperCase().includes(piProbe)
+      ) {
+        auditWarnings.push(`第 ${it.seq} 行 PI号 "${piNoVal}" 未在原件文本中直接检出，请核实原表是否确有该 PI 号（无 PI 号应留空跳过）。`)
+      }
+    }
   }
 
   for (let i = 0; i < planBlockers.length; i += 1) {
@@ -1897,14 +1911,14 @@ function runPreflightTool(settings) {
   return {
     name: 'blacklake_run_preflight',
     description:
-      '【录单第2步·一步建码出表+宿主独立审核】传入结构化 order 对象，运行闭源引擎生成 26 列双向同色 order_review.xlsx、confirm_report.md、execution_plan.json，并默认在同一调用内自动完成宿主独立审核签发 audit_report.json（离线解析免黑湖账号）。',
+      '【录单第2步·一步建码出表+宿主独立审核】传入结构化 order 对象，运行闭源引擎生成 28 列双向同色 order_review.xlsx（含按需录入的原表「序号」与「PI号」）、confirm_report.md、execution_plan.json，并默认在同一调用内自动完成宿主独立审核签发 audit_report.json（离线解析免黑湖账号）。',
     parameters: {
       type: 'object',
       properties: {
         order: {
           type: 'object',
           description:
-            '结构化订单（传 excelPath 回导标准审阅表时可省略）：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒|其他), isNonStandard(可选:仅无标准纯图纸定制品传true,材质等其他规格留空), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard(纯定制品填"按图纸"), length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
+            '结构化订单（传 excelPath 回导标准审阅表时可省略）：{ contractNo, customerCode, customerName, operatorName, orderTime: "YYYY-MM-DD", arrivalPlanTime: "YYYY-MM-DD", customerRequirement, declaredTotalAmount, items: [{ seq, itemSeq(可选:原表「序号」列原值,有则传字符串无则""跳过,勿把行序编入itemSeq), piNo(可选:原表「PI号/PI序号」列原值,有则传字符串无则""跳过), sourceText, category(法兰|对焊管件|高压管件|低压管件|钢管|圆棒|其他), isNonStandard(可选:仅无标准纯图纸定制品传true,材质等其他规格留空), productType, facing, size, schedule, pressure, material, materialStandard, sizeStandard(纯定制品填"按图纸"), length, customThickness, unit, qty, unitPrice, customerRequirement }] }。',
         },
         excelPath: {
           type: 'string',
@@ -2087,7 +2101,7 @@ function runPreflightTool(settings) {
         `✅ 预检完成 (${meta.preflightMode || 'OFFLINE_LOCAL'}) | 合同号: ${meta.contractNo || '(未填)'}${meta.rawContractNo && meta.rawContractNo !== meta.contractNo ? ` (原号: ${meta.rawContractNo})` : ''} | 客户: ${meta.customerName || '(待确认)'} | 下单: ${(meta.orderTime || '').slice(0, 10) || '未注'} | 交期: ${(meta.arrivalPlanTime || '').slice(0, 10) || '未注'}`,
         `- 金额对账: 纯产品 ¥${Number(meta.totalAmount || 0).toFixed(2)} (${items.length}项) + 剥离费用 ¥${Number(meta.excludedFeeTotal || 0).toFixed(2)} (${fees.length}项${fees.length ? ': ' + fees.map((f) => `${f.name || f.sourceText} ¥${f.amount}`).join('、') : ''}) = 小计 ¥${(Number(meta.totalAmount || 0) + Number(meta.excludedFeeTotal || 0)).toFixed(2)} | 声明总额: ${meta.declaredTotalAmount ?? '未声明'}`,
         `- 完整交付文件路径（请直接以 Markdown 链接呈现，勿再额外 read 文件）：`,
-        `  * 26列双向同色审阅表: ${reviewExcelPath}`,
+        `  * 28列双向同色审阅表: ${reviewExcelPath}`,
         `  * 建码确认报告: ${reportPath}`,
         `  * 执行计划: ${planPath}`,
         ...(auditRes?.auditPath ? [`  * 宿主独立审核报告: ${auditRes.auditPath}`] : []),
@@ -2095,8 +2109,12 @@ function runPreflightTool(settings) {
         `\n--- 明细建码与毛坯精确对照 (${items.length} 行，汇报时请逐字保留 L1 与 L2 编码) ---`,
       ]
       for (const it of items) {
+        const seqPiTags = [
+          it.itemSeq ? `原表序号:${it.itemSeq}` : '',
+          it.piNo ? `PI号:${it.piNo}` : '',
+        ].filter(Boolean).join(' ')
         lines.push(
-          `  [${it.seq}] L1成品: ${it.finishedCode} | L2毛坯: ${it.blankCode || '(外购无毛坯)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${Number(it.lineAmount ?? it.amount ?? 0).toFixed(2)}` +
+          `  [${it.seq}]${seqPiTags ? ` (${seqPiTags})` : ''} L1成品: ${it.finishedCode} | L2毛坯: ${it.blankCode || '(外购无毛坯)'} | ${it.qty} ${it.unit} × ¥${it.unitPrice} = ¥${Number(it.lineAmount ?? it.amount ?? 0).toFixed(2)}` +
             (it.specialProcessRequirement ? ` | 特殊工艺: ${it.specialProcessRequirement}` : '') +
             (it.customerRequirement ? ` | 备注: ${it.customerRequirement}` : ''),
         )
@@ -2450,8 +2468,8 @@ const WORKFLOW_GUARDRAIL_PROMPT = `## 黑湖销售录单极速工作流契约（
 1. **禁止冗余步骤**：严禁调用 \`todo_write\`、严禁用 \`glob\`/\`read\` 翻查工作区参考文件或重读工具已返回的结果、严禁手工 \`write order_input.json\`、严禁通过 \`pwsh\`/\`bash\` 跑 \`bl_update.py\` 或底层脚本（原生工具已内置自动热更新与落盘）；工具调用间隙**不要**输出零散过程碎碎念。
 2. **两步极速执行**：
    - **步骤 1（\`blacklake_extract_contract\`）**：直接并发提取客户合同；仅当返回 \`_vision_assets/*.png\` 时并发调 \`read_image\` 识图。
-   - **步骤 2（\`blacklake_run_preflight\`）**：本地解析全程免账号（严禁提前索要黑湖账号）。默认 \`autoAudit: true\` 会在同一调用内自动完成 26 列同色审阅表出表与宿主独立审核签发 \`audit_report.json\`，无需再单独调用 \`blacklake_independent_audit\`。
-     * **零内耗清洗规则**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\`（\`unitPrice: 0\`）与运费/包装费行（按普通行保留，引擎自动剥离对账）；原件未注明的 \`customerCode\`/\`operatorName\`/\`customerRequirement\` 填 \`""\`（禁止填 \`TARGET/TBD/未知\`）；首次解析 \`remarkDecision\` 传 \`""\`，\`allowZeroPrice\` 与 \`confirmAbnormalPrice\` 均传 \`false\`；纯按图完全定制品（非某标准修改）设 \`sizeStandard: "按图纸"\` 且材质等其他规格留空；管壁厚原样填入 \`schedule\`；单格 \`⏎\` 多行按序拆分。
+   - **步骤 2（\`blacklake_run_preflight\`）**：本地解析全程免账号（严禁提前索要黑湖账号）。默认 \`autoAudit: true\` 会在同一调用内自动完成 28 列同色审阅表出表与宿主独立审核签发 \`audit_report.json\`，无需再单独调用 \`blacklake_independent_audit\`。
+     * **零内耗清洗规则**：跳过“作废/草稿/勿录”表、\`[隐藏行]\` 与 \`数量=0\` 行；保留 \`0单价\`（\`unitPrice: 0\`）与运费/包装费行（按普通行保留，引擎自动剥离对账）；原表有「序号」列或「PI号/PI序号」列时逐行原样填入 \`itemSeq\` / \`piNo\` 字符串，原表无该列或该行为空时填 \`""\` 自动跳过（严禁将内部行号编入 \`itemSeq\`）；原件未注明的 \`customerCode\`/\`operatorName\`/\`customerRequirement\` 填 \`""\`（禁止填 \`TARGET/TBD/未知\`）；首次解析 \`remarkDecision\` 传 \`""\`，\`allowZeroPrice\` 与 \`confirmAbnormalPrice\` 均传 \`false\`；纯按图完全定制品（非某标准修改）设 \`sizeStandard: "按图纸"\` 且材质等其他规格留空；管壁厚原样填入 \`schedule\`；单格 \`⏎\` 多行按序拆分。
      * **切勿对正常门禁自疑**：若审核返回「本地审阅就绪（0 处解析错漏，仅含待销售拍板项）」，属首次解析的预期状态，直接进入第 3 步汇报，切勿反复重跑。
 3. **DSH 0.3.0 确定性输出契约**：
    - 若工具列表存在 \`present\`，在最终回复前调用一次 \`present\` 发布 \`order_review.xlsx\` 与 \`confirm_report.md\`；
