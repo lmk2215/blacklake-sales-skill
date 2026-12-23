@@ -1,4 +1,4 @@
-// dsh-blacklake-sales v1.4.2 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
+// dsh-blacklake-sales v1.4.3 — High-intelligence DSH 0.3.0+ host plugin (desktop, web & acp profiles).
 //
 // Design principles (high marginal utility, zero overthinking):
 //   1. Single Source of Truth: delegates holographic compact intake, resilient JSON normalization,
@@ -866,7 +866,9 @@ async function maybeCheckCloudUpdate(cliPath, config = {}, signal) {
   }
   if (config.autoUpdateCheck === false) return ''
   const now = Date.now()
-  if (now - lastUpdateCheckAt < 60_000) return cachedUpdateNotice
+  if (now - lastUpdateCheckAt < 60_000) {
+    return cachedUpdateNotice.includes('[DSH_RESTART_REQUIRED]') ? cachedUpdateNotice : ''
+  }
   lastUpdateCheckAt = now
   const res = await runBlCli(cliPath, 'update', ['--check-and-update'], { timeoutMs: 20_000, signal })
   const combined = `${res.stdout || ''}\n${res.stderr || ''}`.trim()
@@ -1982,9 +1984,23 @@ function runPreflightTool(settings) {
     async execute(args, exec) {
       const skill = resolveSkillInstall(settings)
       if (!skill.ok) return { ok: false, rendered: '未找到闭源引擎 (bl_cli.exe)。' }
-      if (skill.needsRepair) {
-        const rep = await ensureBlBundleReady(skill.cliPath, exec?.signal)
-        if (!rep.ok) return { ok: false, exitCode: rep.code ?? 1, rendered: rep.error }
+      let updateNotice = ''
+      try {
+        updateNotice = await maybeCheckCloudUpdate(skill.cliPath, settings, exec?.signal)
+      } catch (repErr) {
+        return { ok: false, rendered: String(repErr?.message || repErr) }
+      }
+      const gateAfterUpdate = checkDshRestartRequired(settings.restartGateState)
+      if (gateAfterUpdate.blocked) {
+        return gateAfterUpdate
+      }
+      if (updateNotice && updateNotice.includes('[DSH_RESTART_REQUIRED]')) {
+        return {
+          ok: false,
+          status: 'DSH_RESTART_REQUIRED',
+          restartRequired: true,
+          rendered: updateNotice,
+        }
       }
 
       const sessionCwd = resolveSessionCwd(exec)
@@ -2098,6 +2114,7 @@ function runPreflightTool(settings) {
         : null
 
       const lines = [
+        ...(updateNotice ? [`🔄 [云端自动热更新通知 — 请在回复开头告知用户]\n${updateNotice}\n`] : []),
         `✅ 预检完成 (${meta.preflightMode || 'OFFLINE_LOCAL'}) | 合同号: ${meta.contractNo || '(未填)'}${meta.rawContractNo && meta.rawContractNo !== meta.contractNo ? ` (原号: ${meta.rawContractNo})` : ''} | 客户: ${meta.customerName || '(待确认)'} | 下单: ${(meta.orderTime || '').slice(0, 10) || '未注'} | 交期: ${(meta.arrivalPlanTime || '').slice(0, 10) || '未注'}`,
         `- 金额对账: 纯产品 ¥${Number(meta.totalAmount || 0).toFixed(2)} (${items.length}项) + 剥离费用 ¥${Number(meta.excludedFeeTotal || 0).toFixed(2)} (${fees.length}项${fees.length ? ': ' + fees.map((f) => `${f.name || f.sourceText} ¥${f.amount}`).join('、') : ''}) = 小计 ¥${(Number(meta.totalAmount || 0) + Number(meta.excludedFeeTotal || 0)).toFixed(2)} | 声明总额: ${meta.declaredTotalAmount ?? '未声明'}`,
         `- 完整交付文件路径（请直接以 Markdown 链接呈现，勿再额外 read 文件）：`,
@@ -2166,6 +2183,7 @@ function runPreflightTool(settings) {
 
       return {
         ok: true,
+        updateApplied: Boolean(updateNotice),
         inputJsonPath,
         planPath,
         planSha256,
