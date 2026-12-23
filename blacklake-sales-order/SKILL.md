@@ -84,7 +84,7 @@ python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件�
       "facing": "密封面/连接方式/钢管双端代号(如 RF / B1 / RTJ / ENF / BW / SW / NPT / PBE / BBE / TBE / BOE / TOE；纯定制品留空)",
       "size": "原件尺寸(纯按图完全定制品留空)",
       "schedule": "原件壁厚(纯按图完全定制品留空)",
-      "pressure": "原件压力(纯按图完全定制品留空)",
+      "pressure": "原件压力(如 150# / PN16 / TABLE E；澳英标 AS 2129 / BS 10 的 TABLE D/E/F/H 属压力等级，禁入产品类型/型号或尺寸标准；纯按图完全定制品留空)",
       "material": "原件材质(标准件必填；纯按图完全定制品不用填)",
       "materialStandard": "材料标准(若有；纯定制品留空)",
       "sizeStandard": "尺寸标准(法兰/管件/钢管标准件必填；圆棒无需尺寸标准；纯按图完全定制品填 '按图纸')",
