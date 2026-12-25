@@ -68,6 +68,7 @@
         ├── bl_token.py                              # 个人 Token 探活与初始化入口
         ├── bl_intake.py                             # 多格式订单体检分流入口
         ├── bl_preflight.py                          # 预检、建码规划与双向同色审阅表生成入口
+        ├── bl_fast_audit.py                         # 0.1s 确定性独立代码审计与高风险升级分流入口
         └── bl_execute.py                            # 审计门禁校验与黑湖 OpenAPI 执行入口
 ```
 

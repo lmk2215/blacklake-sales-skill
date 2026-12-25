@@ -38,6 +38,28 @@ description: >-
 
 ---
 
+## ⚡ 极速零往返铁律（防止 3 分钟摸索参数与 6 分钟翻源码！）
+
+1. **严禁**对闭源 5 行转发壳 `scripts/bl_*.py` 执行 `read_file`、`grep`、`batch_search` 或试探读取源码（闭源壳内仅含 5 行转发语句，绝无参数文档！所有高频参数直接查下方速查表即可）；
+2. **严禁**另开命令调用 `Get-FileHash` / `sha256sum` 重算哈希（`bl_preflight.py` 与 `bl_fast_audit.py` 控制台已直出 64 位 `PLAN_SHA256` 与 `SPEC_SEMANTIC_SHA256`）；
+3. **严禁**对常规标准单跳过 `bl_fast_audit.py` 直接拉起默认重思考子智能体；仅当 `bl_fast_audit.py` 返回 `RC=20 [LLM_AUDITOR_REQUIRED]` 时才拉起 `Model="flash"` 独立审核子智能体且**硬性禁止翻读任何 `.py` 源码**！
+
+### 高频 CLI 参数精确速查表（直接复制使用，零试错！）
+| 脚本 | 核心高频参数 | 用途说明 |
+| :--- | :--- | :--- |
+| `bl_intake.py` | `--path <路径> --compact --out <manifest.json>` | 异构原件紧凑提取与按需转图 |
+| `bl_intake.py` | `--auto-draft-order <draft_order_input.json>` | 规整表格 `<=0.5s` 确定性直出草稿 |
+| `bl_preflight.py` | `--input <json> \| --excel <xlsx> --out-dir <dir>` | 离线本地解析（免账号）或回导审阅表 |
+| `bl_preflight.py` | `--require-online --token-file <tok> [--refresh-meta-cache]` | 上传前现网查重、客户与 6 模块词典核验 |
+| `bl_preflight.py` | `--remark-decision upload\|skip\|per-row` | 客户需求备注上传策略（必填，不设默认） |
+| `bl_preflight.py` | `--allow-zero-price` / `--confirm-abnormal-price` | 0 单价特批 / 总价差额或折扣核实放行 |
+| `bl_preflight.py` | `--confirm-rmb-converted` / `--confirm-dual-standard` | 外币折算确认 / 双尺寸标准选定确认 |
+| `bl_fast_audit.py` | `--plan <plan.json> [--intake-manifest <m>] [--compact-txt <c>] --out-report <audit.json>` | **0.1s 确定性独立代码审计**（`RC=0` 直通，`RC=20` 升 Flash） |
+| `bl_execute.py` | `--plan <p> --audit-report <a> --dry-run \| --confirm --token-file <tok>` | 干跑预览或拓扑分层并发推单 |
+| `bl_execute.py` | `--amend-order-no <单号> / --create-missing-customer / --patch-missing-routings / --rollback-receipt <r>` | 变更原单 / 建新客 / 补路线 / 回滚 |
+
+---
+
 ## 一、核心鉴权边界铁律：本地解析全程免账号，仅在最终上传时索要账号！
 
 > **🔓 免账号本地解析铁律（极其重要！）**：
@@ -110,10 +132,22 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
 2. `confirm_report.md`（顶部附「⚡ 人工 10 秒速审摘要卡片」6 维风险雷达的人类可读确认表与门禁提示）；
 3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、按需写入销售明细的「合同序号」/「PI号」自定义栏目、以及订单编号与合同号统一的销售单执行计划）。
 
-### 第 3 步：复杂订单独立审核门禁（免账号本地可审 · 严禁自审！）
-- 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`，如反重力 `research` 子智能体）**；
-- 独立审核子智能体可直接单轮并发 `read_file` 读取 `intake_compact.txt`（及 `_vision_assets/*.png`）与 `execution_plan.json` 执行反向对账；
-- 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<预检输出的PLAN_SHA256>"`, `"specSemanticSha256": "<预检输出的SPEC_SEMANTIC_SHA256>"`, `"blockingIssues": []`；若离线已审单在上传前联网复核时规格/单价/载荷语义 100% 未变且零新增门禁，`bl_execute.py` 会基于 `specSemanticSha256` 免二次大模型重审直通）。
+### 第 3 步：双轨极速独立审核门禁（0.1s 确定性代码审计优先 · 高风险才升 `Model="flash"` · 严禁自审！）
+1. **轨道 A（优先必跑 · 0.1 秒零大模型等待）**：生成 `execution_plan.json` 后，立即运行确定性独立代码审计器：
+   ```bash
+   python -B "<本技能目录>/scripts/bl_fast_audit.py" \
+     --plan "./preflight_out/execution_plan.json" \
+     --intake-manifest "./preflight_out/intake_manifest.json" \
+     --compact-txt "./preflight_out/intake_compact.txt" \
+     --out-report "./preflight_out/audit_report.json"
+   ```
+   - **返回 `RC=0 ([FAST_AUDIT_PASS])`**：常规纯电子结构化标准单（无论金额是否超过 ¥50,000）已完成 100% 确定性机械硬核验并签发带 HMAC 绑定签名的 `audit_report.json`，**严禁再拉起审核子智能体**，直接进入第 4 步呈交确认或推单！
+2. **轨道 B（高风险自动升级 · 仅当返回 `RC=20 [LLM_AUDITOR_REQUIRED]` 时触发）**：
+   - 当订单命中任意高风险因子（明细 `≥ 10` 行、含扫描件/图片/`=DISPIMG()`、外语合同、非标纯按图定制品、特殊工艺短标签/定制壁厚、0 单价/总价偏差/外币折算、变更原单或需补词条/新建客户）时，`bl_fast_audit.py` 会拒绝自动放行并输出 `<=40` 行浓缩风险核查清单；
+   - 此时调用 `invoke_subagent` 启动全新上下文、只读权限的独立审核子智能体，并**严格遵守三条铁律**：
+     1) **必须显式传 `Model="flash"`**（严禁继承默认重思考模型耗时数分钟！）；
+     2) **Prompt 中硬性禁止翻读任何 `.py` 源码文件**；
+     3) 将 `bl_fast_audit.py` 输出的风险核查清单直接贴入 Prompt，要求子智能体**单轮并发 `read_file`** 读取 `intake_compact.txt`（及按需 `_vision_assets/*.png`）与 `execution_plan.json`，在 **20 秒内**签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<PLAN_SHA256>"`, `"specSemanticSha256": "<SPEC_SEMANTIC_SHA256>"`, `"blockingIssues": []`；若离线已审单在上传前联网复核时语义 100% 未变且零新增门禁，`bl_execute.py` 基于 `specSemanticSha256` 免二次重审直通）。
 
 ### 第 4 步：向销售呈交双向同色审阅表并确认意图
 展示 `order_review.xlsx` 与 `confirm_report.md`（若使用者仅需本地解析出表、暂不上传黑湖，交付审阅表并解答核对问题即可，**无需索要黑湖账号**）。**若原表序号列不连贯（非 `1~n` 连续自然数，存在跳号/缺失），引擎会输出非阻断的 `SEQ_DISCONTINUITY_NOTICE` 提醒，务必明确告知使用者知晓，并继续按表格内行顺序顺延上传、不受干扰。**若准备推进上传黑湖，须获得销售明确回复：
