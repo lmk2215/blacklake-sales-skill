@@ -54,7 +54,7 @@ description: >-
 ```bash
 python -B "<本技能目录>/scripts/bl_intake.py" --path "<客户原始文件或文件夹>" --compact --out "./preflight_out/intake_manifest.json"
 ```
-- **按需轻量原则**：若输入已是填好的标准审阅表/标准模板 Excel，可直接跳至第 2 步运行 `bl_preflight.py --excel "<模板>.xlsx"` 零额外开销直出；对于异构客户原件（多表脏 Excel、PDF、扫描件、Word、ZIP），`--compact` 会一步输出剥离空白尾列的紧凑原文（落盘 `./preflight_out/intake_compact.txt` 并预警 `1×N` 跨列换行失配），且**仅当检出纯扫描 PDF 页或 `=DISPIMG()` 嵌图时**才自动导出 `./preflight_out/_vision_assets/*.png` 供 `read_file` 多模态直读（避免导出常规表格的装饰抬头 Logo）。
+- **按需轻量原则**：若输入已是填好的标准审阅表/标准模板 Excel，可直接跳至第 2 步运行 `bl_preflight.py --excel "<模板>.xlsx"` 零额外开销直出；对于异构客户原件（多表脏 Excel、PDF、扫描件、Word、ZIP），`--compact` 会一步输出剥离空白尾列的紧凑原文（落盘 `./preflight_out/intake_compact.txt` 并预警 `1×N` 跨列换行失配），对规整表格合同还可附加 `--auto-draft-order "./preflight_out/draft_order_input.json"` 实现 `<=0.5s` 确定性直出草稿（含人工核对重点高亮标注），且**仅当检出纯扫描 PDF 页或 `=DISPIMG()` 嵌图时**才自动导出 `./preflight_out/_vision_assets/*.png` 供 `read_file` 多模态直读（避免导出常规表格的装饰抬头 Logo）。
 
 ### 第 2 步：提取结构化 `order_input.json` 并调用闭源预检引擎（免账号可直接运行！）
 将客户原件信息如实提取为 `order_input.json`（保留原件写法；编码归一、六大产品大类分流、材质标准如 `SB-160` 自动剥离不入码、圆棒成品按支 `PCS` 录入并 1:1 关联外购 `KG` 带长度棒料毛坯与密度理重 BOM、国际标准大×小/主管×支管翻转、钢管定尺与双端代号校验、通用/定制毛坯分流、定制工艺自动落入全 6 模块专属字段「特殊工艺要求」及「外径」「长度」单行文本字段、**按图完全定制品统一命名为 `非标{大类} {合同号}-{序号}` 并自动免填材质等其他规格数据**、以及非产品费用剥离均由闭源引擎自动完成）：
@@ -105,15 +105,15 @@ python -B "<本技能目录>/scripts/bl_preflight.py" \
   --input "./order_input.json" \
   --out-dir "./preflight_out"
 ```
-引擎自动产出（并在控制台直出 `PLAN_SHA256`，无需单独调 `Get-FileHash`）：
-1. `order_review.xlsx`（28 列双向同色校对审阅表：含按需录入的「序号」「PI号」共 16 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
-2. `confirm_report.md`（人类可读确认表与门禁提示）；
+引擎自动产出（并在控制台直出 `PLAN_SHA256` 与 `SPEC_SEMANTIC_SHA256`，无需单独调 `Get-FileHash`）：
+1. `order_review.xlsx`（28 列双向同色校对审阅表 + Sheet 2 顶部「⚡ 人工 10 秒速审摘要卡片」：含按需录入的「序号」「PI号」共 16 个提取列邻列异色 + 左侧原文 `CellRichText` 同色标注，支持修改后 `--excel` 无损回导）；
+2. `confirm_report.md`（顶部附「⚡ 人工 10 秒速审摘要卡片」6 维风险雷达的人类可读确认表与门禁提示）；
 3. `execution_plan.json`（建码、通用/定制毛坯、自动填满规格自定义字段的物料清单 BOM、按需写入销售明细的「合同序号」/「PI号」自定义栏目、以及订单编号与合同号统一的销售单执行计划）。
 
 ### 第 3 步：复杂订单独立审核门禁（免账号本地可审 · 严禁自审！）
 - 明细 ≥ 10 行、金额 ≥ ¥50,000、含扫描件/外语合同/变更单/非标件/特殊工艺短标签/0单价或需补词条时，必须启动**全新上下文、只读权限的独立审核子智能体（`order-auditor`，如反重力 `research` 子智能体）**；
 - 独立审核子智能体可直接单轮并发 `read_file` 读取 `intake_compact.txt`（及 `_vision_assets/*.png`）与 `execution_plan.json` 执行反向对账；
-- 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<预检输出的PLAN_SHA256>"`, `"blockingIssues": []`）。
+- 审核通过后签发 `audit_report.json`（含 `"verdict": "AUDIT_PASS"`, `"auditor": "order-auditor"`, `"producer": "intake-parser"`, `"planSha256": "<预检输出的PLAN_SHA256>"`, `"specSemanticSha256": "<预检输出的SPEC_SEMANTIC_SHA256>"`, `"blockingIssues": []`；若离线已审单在上传前联网复核时规格/单价/载荷语义 100% 未变且零新增门禁，`bl_execute.py` 会基于 `specSemanticSha256` 免二次大模型重审直通）。
 
 ### 第 4 步：向销售呈交双向同色审阅表并确认意图
 展示 `order_review.xlsx` 与 `confirm_report.md`（若使用者仅需本地解析出表、暂不上传黑湖，交付审阅表并解答核对问题即可，**无需索要黑湖账号**）。**若原表序号列不连贯（非 `1~n` 连续自然数，存在跳号/缺失），引擎会输出非阻断的 `SEQ_DISCONTINUITY_NOTICE` 提醒，务必明确告知使用者知晓，并继续按表格内行顺序顺延上传、不受干扰。**若准备推进上传黑湖，须获得销售明确回复：

@@ -1,7 +1,7 @@
 {
   "skillName": "blacklake-sales-order",
-  "version": "3.4.40",
-  "updatedAt": "2026-12-23",
+  "version": "3.4.41",
+  "updatedAt": "2026-12-25",
   "license": "Proprietary - All Rights Reserved (Public for Authorized Agent Sync Only, Not Open Source)",
   "repoOwner": "lmk2215",
   "repoName": "blacklake-sales-skill",
@@ -10,6 +10,13 @@
   "apiVersionUrl": "https://api.github.com/repos/lmk2215/blacklake-sales-skill/contents/VERSION.json?ref=main",
   "zipDownloadUrl": "https://codeload.github.com/lmk2215/blacklake-sales-skill/zip/refs/heads/main",
   "changelog": [
+    {
+      "version": "3.4.41",
+      "date": "2026-12-25",
+      "highlights": [
+        "全链路无损提速13.6倍(持久连接池+拓扑分层并发+语义免重审+10秒速审摘要卡片+秒级表格预解析)"
+      ]
+    },
     {
       "version": "3.4.40",
       "date": "2026-12-23",
@@ -306,30 +313,30 @@
   ],
   "dshPluginVersion": "1.4.3",
   "integrity": {
-    "cliExeSha256": "beb21bed79d7e226c493fb00f687adf8eaf08ebb34deaae87b1f2918a1466592",
-    "bundleSha256": "97184d1bb9f95e0e7b12e7c3aa0cb6d4ebd37646d5701e73e58d59a3fb4f093b",
+    "cliExeSha256": "caecaec3c005e40142376717a26df9372690e2e1504f1214363c8b122142e53b",
+    "bundleSha256": "9fb850274e9234615b37670fd984dc7bd5de78cb51075b35d44e2728c337ed14",
     "filesSha256": {
       ".gitignore": "33e242052c12e329736f4e69816c0192c9545e354563be70e4e0405342aa4137",
       "LICENSE": "2778cb94b3e04d7a294dbccdd70a8fdef1f540430ed3538c24f3e565f9ee31c3",
       "README.md": "8ccd403bcf6721340c396efb9cc4c248ff8ed12be7a31f03f75a34362cb5b7ea",
       "销售订单标准填报模板_v3_ANY双备注版.xlsx": "de9971f0fc4a9f38faf1c9e2fa111a1af193b2ba8ed14f8e5eaffcd919757f3e",
-      "blacklake-sales-order/SKILL.md": "1f27b384c4d056cd2456e176645f285276df2fd33857659fe341a0b7e3633082",
-      "blacklake-sales-order/bin/bl_bundle.dat": "97184d1bb9f95e0e7b12e7c3aa0cb6d4ebd37646d5701e73e58d59a3fb4f093b",
-      "blacklake-sales-order/bin/bl_cli.exe": "beb21bed79d7e226c493fb00f687adf8eaf08ebb34deaae87b1f2918a1466592",
+      "blacklake-sales-order/SKILL.md": "9bb17ed4e98ae3267e6e8d041114c7bd8db0c663f45f0bd5269e76b720b94415",
+      "blacklake-sales-order/bin/bl_bundle.dat": "9fb850274e9234615b37670fd984dc7bd5de78cb51075b35d44e2728c337ed14",
+      "blacklake-sales-order/bin/bl_cli.exe": "caecaec3c005e40142376717a26df9372690e2e1504f1214363c8b122142e53b",
       "blacklake-sales-order/bin/deps_sha256.lock": "42df78d1bb4d91fcb05088f056cb1d374c58a117f9aa0ad21ae753685ce7c299",
       "blacklake-sales-order/scripts/bl_execute.py": "6964e79aaf9b90b9b15b98097f97c9c5929a10fe008a59d93f611e008d6aee38",
       "blacklake-sales-order/scripts/bl_intake.py": "3249034bf6b3751adf154f2674e8112ab073557d9810834a3f520dde98966913",
       "blacklake-sales-order/scripts/bl_preflight.py": "41d0c5dc6c01752c8964902d95d5e744f2f6eaac11a38f400b921a44dac69c13",
       "blacklake-sales-order/scripts/bl_token.py": "99fc32e23b2187d1973fcc5c9f46657ed0beff4dc43844b7671766a051ea43a8",
       "blacklake-sales-order/scripts/bl_update.py": "94494d0d546ae162494a1aeeedeb507e4a348a1ad2210d41fdb715125e6d1b27",
-      "dsh-plugin/dsh-blacklake-sales-1.4.3.tgz": "52115a667f96a36d095f1f1f5c55d20dfb49b831d050fb8cac719d0c5a52aa74",
+      "dsh-plugin/dsh-blacklake-sales-1.4.3.tgz": "7dfa368b15ab14816ac1e3ee4c908a19ef53b2413494d1ce6dab05447b23b6ee",
       "dsh-plugin/dsh-blacklake-sales/README.md": "879a5307c0f928412e0b64b7bc1993a18fe2fcdec260a00d1365755beba25fb4",
       "dsh-plugin/dsh-blacklake-sales/cordis.patch.yml": "f57844ee86b923c269e609cfbea8d1af6496bb31cf2a2eaaf76ed72c48f094d4",
       "dsh-plugin/dsh-blacklake-sales/dsh.plugin.json": "abda306c0c8d412259618c6b1f6916ba997cc70196882c7877fd362ef84f0ed7",
       "dsh-plugin/dsh-blacklake-sales/icon.svg": "6fc2fb7f435f5cff2b9f7de9911d28449d250ad3466f060e16026aca5aff1d2f",
       "dsh-plugin/dsh-blacklake-sales/package.json": "c61d5dfe1a3e75ea97b5af5db8f8ca383da5f48f8ceb4b2e7e47dfeafdf7c224",
       "dsh-plugin/dsh-blacklake-sales/host/browser-options.js": "5225dd0614cfa1a029f11f0e112f087de8a51e45a07385a00613bd2f39197a4c",
-      "dsh-plugin/dsh-blacklake-sales/host/index.js": "c0357f55c168384af1116d56611c59ccfc2133c4f5d495b108bba58a508d0e05",
+      "dsh-plugin/dsh-blacklake-sales/host/index.js": "2c6aa29616e26c5535005be67e73a98f1600452ea810490901028c2c20bffa00",
       "dsh-plugin/dsh-blacklake-sales/host/restart-gate.js": "872d783c3f042468f1d8ee1f0c1206510377782fa0b0b1b719b7cab82a472d7c",
       "dsh-plugin/dsh-blacklake-sales/scripts/install-dsh-plugin.mjs": "af5c6e6b5a53a4aa47a7310e271d4026fad5af5d7e9186954f8cc34f147817db",
       "dsh-plugin/dsh-blacklake-sales/scripts/install-dsh-plugin.ps1": "2bedbd0292baebf609603f5f07dac6a4504050e1f1b435bcfa6af2db4af933b8"

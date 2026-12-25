@@ -1052,6 +1052,10 @@ function extractContractTool(settings, ctxRef) {
           type: 'string',
           description: '可选：输出目录，默认 ./preflight_out。',
         },
+        autoDraftOrder: {
+          type: 'boolean',
+          description: '可选：对规整表格合同额外启用 <=0.5s 确定性草稿直出（--auto-draft-order），落盘 draft_order_input.json 并标注人工核对重点。',
+        },
       },
       required: ['path'],
     },
@@ -1101,10 +1105,15 @@ function extractContractTool(settings, ctxRef) {
         }
       }
       const reasoningShift = await adaptReasoningEffortForDsh030(ctxRef, exec?.agent, settings, exec?.signal)
+      const draftOrderPath = args.autoDraftOrder === true ? path.join(outDir, 'draft_order_input.json') : ''
+      const intakeArgs = ['--path', targetPath, '--compact', '--render-dir', renderDir, '--out', tmpExtractManifest]
+      if (draftOrderPath) {
+        intakeArgs.push('--auto-draft-order', draftOrderPath)
+      }
       const res = await runBlCli(
         skill.cliPath,
         'intake',
-        ['--path', targetPath, '--compact', '--render-dir', renderDir, '--out', tmpExtractManifest],
+        intakeArgs,
         { cwd: sessionCwd, timeoutMs: 60_000, signal: exec?.signal },
       )
       if (res.code !== 0 || !existsFile(tmpExtractManifest)) {
@@ -1147,6 +1156,7 @@ function extractContractTool(settings, ctxRef) {
       return {
         ok: true,
         manifestPath,
+        draftOrderPath: draftOrderPath && existsFile(draftOrderPath) ? draftOrderPath : null,
         updateApplied: Boolean(updateNotice),
         summary: manifest.summary,
         rendered: parts.join('\n'),
@@ -1836,12 +1846,14 @@ async function runHostIndependentAudit({
         ? 'LOCAL_REVIEW_READY_PENDING_SALES'
         : 'SPEC_OR_DATA_BLOCKED'
 
+  const specSemanticSha256 = String(meta.specSemanticSha256 || '').trim()
   const auditReport = {
     verdict,
     auditStage,
     auditor: 'dsh-blacklake-independent-auditor',
     producer: 'dsh-blacklake-parser',
     planSha256,
+    ...(specSemanticSha256 ? { specSemanticSha256 } : {}),
     checkedAt: new Date().toISOString(),
     preflightMode: meta.preflightMode || 'OFFLINE_LOCAL',
     localReviewReady: blockingIssues.length === 0,
@@ -1879,6 +1891,7 @@ async function runHostIndependentAudit({
     `🛡️ 宿主独立审核完成 -> ${statusLine}`,
     `- 审核报告: ${auditPath}`,
     `- 完整指纹 (planSha256): ${planSha256}`,
+    ...(specSemanticSha256 ? [`- 规格语义指纹 (specSemanticSha256): ${specSemanticSha256}`] : []),
   ]
   if (blockingIssues.length > 0) {
     outLines.push(`\n[规格/数据硬阻断 (${blockingIssues.length} 项)]`)
@@ -1900,6 +1913,7 @@ async function runHostIndependentAudit({
     localReviewReady: blockingIssues.length === 0,
     auditPath,
     planSha256,
+    ...(specSemanticSha256 ? { specSemanticSha256 } : {}),
     specOrPriceBlockers: blockingIssues,
     pendingSalesDecisions,
     warnings: auditWarnings,
@@ -2113,6 +2127,18 @@ function runPreflightTool(settings) {
           })
         : null
 
+      const quickReviewCard = plan.quickReviewCard && typeof plan.quickReviewCard === 'object' ? plan.quickReviewCard : null
+      const specSemanticSha256 = String(meta.specSemanticSha256 || '').trim()
+      const quickCardLines = []
+      if (quickReviewCard) {
+        quickCardLines.push('\n--- ⚡ 人工 10 秒速审摘要卡片 ---')
+        for (const ck of ['overview', 'reconciliation', 'specialCraft', 'seqAndPi', 'priceRadar', 'gateReadiness']) {
+          const ent = quickReviewCard[ck]
+          if (ent && ent.text) {
+            quickCardLines.push(`  - ${ent.label || ck}: ${ent.text}`)
+          }
+        }
+      }
       const lines = [
         ...(updateNotice ? [`🔄 [云端自动热更新通知 — 请在回复开头告知用户]\n${updateNotice}\n`] : []),
         `✅ 预检完成 (${meta.preflightMode || 'OFFLINE_LOCAL'}) | 合同号: ${meta.contractNo || '(未填)'}${meta.rawContractNo && meta.rawContractNo !== meta.contractNo ? ` (原号: ${meta.rawContractNo})` : ''} | 客户: ${meta.customerName || '(待确认)'} | 下单: ${(meta.orderTime || '').slice(0, 10) || '未注'} | 交期: ${(meta.arrivalPlanTime || '').slice(0, 10) || '未注'}`,
@@ -2123,6 +2149,8 @@ function runPreflightTool(settings) {
         `  * 执行计划: ${planPath}`,
         ...(auditRes?.auditPath ? [`  * 宿主独立审核报告: ${auditRes.auditPath}`] : []),
         `- 计划完整指纹 (planSha256): ${planSha256}`,
+        ...(specSemanticSha256 ? [`- 规格语义指纹 (specSemanticSha256): ${specSemanticSha256}`] : []),
+        ...quickCardLines,
         `\n--- 明细建码与毛坯精确对照 (${items.length} 行，汇报时请逐字保留 L1 与 L2 编码) ---`,
       ]
       for (const it of items) {
@@ -2187,6 +2215,8 @@ function runPreflightTool(settings) {
         inputJsonPath,
         planPath,
         planSha256,
+        ...(specSemanticSha256 ? { specSemanticSha256 } : {}),
+        ...(quickReviewCard ? { quickReviewCard } : {}),
         reportPath,
         reviewExcelPath,
         auditPath: auditRes?.auditPath || null,
