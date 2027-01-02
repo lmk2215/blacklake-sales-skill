@@ -41,8 +41,9 @@ description: >-
 ## ⚡ 极速零往返铁律（防止 3 分钟摸索参数与 6 分钟翻源码！）
 
 1. **严禁**对闭源 5 行转发壳 `scripts/bl_*.py` 执行 `read_file`、`grep`、`batch_search` 或试探读取源码（闭源壳内仅含 5 行转发语句，绝无参数文档！所有高频参数直接查下方速查表即可）；
-2. **严禁**另开命令调用 `Get-FileHash` / `sha256sum` 重算哈希（`bl_preflight.py` 与 `bl_fast_audit.py` 控制台已直出 64 位 `PLAN_SHA256` 与 `SPEC_SEMANTIC_SHA256`）；
-3. **严禁**对常规标准单跳过 `bl_fast_audit.py` 直接拉起默认重思考子智能体；仅当 `bl_fast_audit.py` 返回 `RC=20 [LLM_AUDITOR_REQUIRED]` 时才拉起 `Model="flash"` 独立审核子智能体且**硬性禁止翻读任何 `.py` 源码**！
+2. **合并前置命令、严禁翻旧项目文件夹**：将「云端查更新 (`bl_update.py`) + 探活 (`bl_token.py`) + 提取/干跑 (`bl_intake.py` / `bl_preflight.py`)」合并为单条复合 Shell 命令执行以压缩往返延迟；缺业务员/客户编码时由 `bl_preflight.py --require-online` 0.2s 在线反查同客户历史订单，**严禁遍历或翻读历史旧项目文件夹**；
+3. **严禁**另开命令调用 `Get-FileHash` / `sha256sum` 重算哈希（`bl_preflight.py` 与 `bl_fast_audit.py` 控制台已直出 64 位 `PLAN_SHA256` 与 `SPEC_SEMANTIC_SHA256`）；
+4. **严禁**对常规标准单跳过 `bl_fast_audit.py` 直接拉起默认重思考子智能体；仅当 `bl_fast_audit.py` 返回 `RC=20 [LLM_AUDITOR_REQUIRED]` 时才拉起 `Model="flash"` 独立审核子智能体且**硬性禁止翻读任何 `.py` 源码**！
 
 ### 高频 CLI 参数精确速查表（直接复制使用，零试错！）
 | 脚本 | 核心高频参数 | 用途说明 |
